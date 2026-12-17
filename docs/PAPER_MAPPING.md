@@ -1,0 +1,54 @@
+# Paper to code mapping
+
+Primary reference: the presented paper (Springer LNCS format). Notation follows the paper.
+
+| Paper | Meaning | Code |
+|---|---|---|
+| Eq. 1 | E = max(0, D − C) | `engine.ts` `prepareMatch` |
+| Eqs. 2–3 | Feasibility indicator F_i, feasible set F | `feasibility.ts` `evaluateFeasibility` |
+| Eq. 4 | S_skill = \|R ∩ K_i\| / \|R\| | `factors.ts` `skillScore` |
+| Eq. 5 | S_capacity = min(C_i / E, 1) | `factors.ts` `capacityScore` |
+| Eq. 6 | S_location = max(0, 1 − d_i / d_max) | `factors.ts` `locationScore` |
+| Eq. 7 | S_availability = min(T_overlap / T_req, 1) | `factors.ts` `availabilityScore` |
+| Eq. 8 | S_reliability = R_i, S_experience = X_i in [0,1] | `reliability.ts` (normalization helpers) |
+| Eq. 9, 11 | M_i = Σ w_k S_k,i; C_k,i = w_k S_k,i | `scoring.ts` `scoreCandidate` |
+| Eq. 10 | p* = argmax M_i | `engine.ts` + `ranking.ts` |
+| Table 2 | Weights 0.30 / 0.25 / 0.15 / 0.15 / 0.10 / 0.05 | `config.ts` `PAPER_WEIGHTS` |
+| Algorithm 1 | Steps 1–8 | `engine.ts` `matchCollaborators` |
+| Sec. 6.2 | Random Eligible, Nearest, Skill-Only baselines | `baselines.ts` |
+| Table 4 | Scenarios S1–S7 | `test/scenarios.test.ts` (behavioural checks only) |
+| Eqs. 12–16 | Top-1, Top-3, acceptance, distance, matching time | Not implemented yet (Phase 5) |
+
+## Implementation choices the paper does not specify
+
+These are exposed in `config.ts` / `reliability.ts` so they can be changed and reported.
+
+| Item | Choice | Why it needs a decision |
+|---|---|---|
+| Capacity filter | C_i ≥ 1.0 × E (candidate covers the whole excess). **Approved.** | With 1.0, S_capacity is 1 for every feasible candidate, so the capacity factor cannot change the ranking. See `CAPACITY_SCORING_LIMITATION.md`. |
+| Workload filter | workload ≤ 0.9 | Paper lists "acceptable current workload" without a threshold |
+| Skill filter | coverage ≥ 0.5 | "Compatible skills" is undefined |
+| Availability filter | ≥ 50% of the required window, and ≥ preparation hours | "Compatible availability" / "enough preparation time" are undefined |
+| d_max | 15 km default, per-request override | Not given |
+| R_i | Bayesian-smoothed rating, prior mean 0.75, strength 10 | Paper says only "normalized"; smoothing keeps few-rating entrepreneurs from outranking established ones |
+| X_i | log(1+orders) / log(1+50), capped at 1 | Paper says only "normalized" |
+| Distance | Haversine straight-line km | Proxy for travel distance |
+| Tie-breaking | score (1e-6) → skill → reliability → distance → per-request ID hash | Eq. 10 does not define ties |
+| Requester excluded | A requester is never their own candidate | Operational guard |
+| Availability input | Absolute time intervals | The server expands weekly schedules into the request window |
+
+None of these defaults has been validated on real data.
+
+## Application-level definitions (added in the full application)
+
+| Item | Definition |
+|---|---|
+| C_i (free capacity) | capacity per order cycle minus units committed to other work |
+| Workload ratio | committed / capacity, capped to [0, 1] |
+| R (required skills) | the skills chosen on the order |
+| K_i | the candidate's skill list (names are lower-cased and whitespace-normalised) |
+| T_req, T_overlap | the order's collaboration window, and the hours of the candidate's weekly schedule that fall inside it (IST, fixed UTC+05:30 offset) |
+| R_i | Bayesian-smoothed star ratings; a partner who withdraws after accepting counts as one 1-star outcome |
+| X_i | log-scaled count of completed collaborations plus self-declared past orders |
+| Distance | straight-line (Haversine) distance from the order location to the candidate's stored position |
+| Capacity reservation | accepting a request adds the order's excess to the partner's committed units; completing or cancelling releases it |

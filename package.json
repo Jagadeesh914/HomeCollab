@@ -1,0 +1,35 @@
+{
+  "name": "homecollab",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AI-based collaboration platform for home entrepreneurs (monorepo)",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,magenta \"npm run dev -w @homecollab/server\" \"npm run dev -w @homecollab/web\"",
+    "dev:memory": "concurrently -n api,web -c blue,magenta \"npm run dev:memory -w @homecollab/server\" \"npm run dev -w @homecollab/web\"",
+    "build": "npm run build -w @homecollab/web",
+    "start": "npm run start -w @homecollab/server",
+    "start:memory": "npm run start:memory -w @homecollab/server",
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run db:migrate -w @homecollab/server",
+    "db:seed": "npm run db:seed -w @homecollab/server",
+    "db:reset": "npm run db:reset -w @homecollab/server",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "e2e": "tsx --test e2e/journey.e2e.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "concurrently": "^9.0.0",
+    "playwright": "^1.49.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=20.6"
+  }
+}

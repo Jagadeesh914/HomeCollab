@@ -1,0 +1,31 @@
+{
+  "name": "@homecollab/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "dev:memory": "tsx watch src/index.ts --memory",
+    "start": "tsx src/index.ts",
+    "start:memory": "tsx src/index.ts --memory",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:seed": "tsx src/db/seedCli.ts",
+    "db:reset": "tsx src/db/seedCli.ts --reset",
+    "test": "tsx --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@homecollab/matching-engine": "*",
+    "@homecollab/shared": "*",
+    "drizzle-orm": "^0.36.4",
+    "express": "^4.21.2",
+    "pg": "^8.13.1",
+    "tsx": "^4.19.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/pg": "^8.11.10",
+    "drizzle-kit": "^0.28.1"
+  }
+}
