@@ -24,3 +24,7 @@
 
 ## Demo data
 `npm run db:seed` creates accounts with a publicly documented password. **Never seed demo data into a production database.** The seed command refuses to run when `NODE_ENV=production`.
+
+## Dependency audit notes
+- **Production dependencies (`npm audit --omit=dev`)**: 0 vulnerabilities (`drizzle-orm@^0.45.4` addresses GHSA-gpj5-g38j-94v9; `zod@^4.6.7` addresses GHSA-mrhx-c7xc-m3w5).
+- **Development-only limitation (`drizzle-kit@0.31.11`)**: `drizzle-kit` (optional dev dependency used only for `drizzle-kit studio`; database migrations use `apps/server/src/db/migrate.ts`) transitively depends on `@esbuild-kit/esm-loader` → `@esbuild-kit/core-utils` → `esbuild@0.18.20` (GHSA-67mh-4wv8-2f99, moderate). Because `0.31.11` is the latest stable `drizzle-kit` release and newer versions removing `@esbuild-kit` are `1.0.0-rc.*` pre-releases requiring `drizzle-orm@1.0.0-rc.*`, `drizzle-kit@^0.31.11` is intentionally retained without forcing an incompatible `esbuild` override.
