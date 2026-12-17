@@ -50,8 +50,9 @@ describe("end-to-end journeys", () => {
     await ctx.close();
   });
 
-  it("shows field-level errors on a bad registration and creates an account on a good one", async () => {
+  it("shows field-level errors on bad/duplicate registration, redirects new users to /app/profile, and keeps session", async () => {
     const { ctx, page } = await newSession();
+    const email = `e2e.${Date.now()}@example.test`;
     await page.goto(`${BASE}/register`);
     await page.getByLabel("Business name").fill("E2E Test Kitchen");
     await page.getByLabel("Your name").fill("E2E Tester");
@@ -61,13 +62,28 @@ describe("end-to-end journeys", () => {
     await page.getByText("Please fix the highlighted fields.").waitFor();
     await page.getByText("Use at least 8 characters").waitFor();
 
-    await page.getByLabel("Email").fill(`e2e.${Date.now()}@example.test`);
+    await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password").fill("Password123");
     await page.getByRole("button", { name: "Create account" }).click();
     await page.waitForURL("**/app/profile");
     await page.getByRole("heading", { name: "Profile and capacity" }).waitFor();
+    assert.equal(await page.getByLabel("Business name").inputValue(), "E2E Test Kitchen");
+    assert.equal(await page.getByLabel("Your name").inputValue(), "E2E Tester");
+    // Session persists across reload on the profile page
+    await page.reload();
+    await page.waitForURL("**/app/profile");
+    await page.getByRole("heading", { name: "Profile and capacity" }).waitFor();
     await page.goto(`${BASE}/app`);
     await page.getByText("Finish your profile.").waitFor(); // new account has no skills or hours yet
+    // Duplicate registration returns conflict error
+    await signOut(page);
+    await page.goto(`${BASE}/register`);
+    await page.getByLabel("Business name").fill("E2E Duplicate Kitchen");
+    await page.getByLabel("Your name").fill("E2E Tester");
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill("Password123");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByText("An account with this email already exists").waitFor();
     await ctx.close();
   });
 
@@ -84,6 +100,7 @@ describe("end-to-end journeys", () => {
 
     await req.page.getByRole("button", { name: /Find collaborators/ }).first().click();
     await req.page.getByText("Why this match?").first().waitFor();
+    await req.page.getByText("Capacity availability").first().waitFor();
     const card = req.page.locator("li", { has: req.page.getByRole("heading", { name: PARTNER_NAME }) }).first();
     await card.getByRole("button", { name: "Send request" }).click();
     await card.getByLabel(/Message to/).fill("Can you take 60 cakes?");

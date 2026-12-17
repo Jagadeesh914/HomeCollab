@@ -28,12 +28,28 @@ describe("matchCollaborators (Algorithm 1, single-partner)", () => {
   });
 
   it("computes M_i = sum of weighted factors (hand-calculated example)", () => {
-    // skill 1, capacity 70/60 -> 1, location 1-3/15 = 0.8, availability 1, reliability 0.8, experience 0.5
-    // M = .30*1 + .25*1 + .15*0.8 + .15*1 + .10*0.8 + .05*0.5 = 0.925
+    // skill 1, capacity 1 - 60/(2*70) = 4/7, location 1-3/15 = 0.8, availability 1, reliability 0.8, experience 0.5
+    // M = .30*1 + .25*(4/7) + .15*0.8 + .15*1 + .10*0.8 + .05*0.5 = 0.675 + 1/7
     const r = matchCollaborators(makeRequirement(), [makeCandidate("a")]);
     assert.equal(r.status, "RECOMMENDED");
-    close(r.ranked[0]!.score, 0.925);
+    close(r.ranked[0]!.factors.capacity, 4 / 7);
+    close(r.ranked[0]!.score, 0.675 + 1 / 7);
     close(r.ranked[0]!.factors.location, 0.8);
+  });
+
+  it("ranks feasible candidates with larger available capacity higher when other factors are equal", () => {
+    const r = matchCollaborators(makeRequirement(), [
+      makeCandidate("tight", { availableCapacity: 60 }),
+      makeCandidate("abundant", { availableCapacity: 240 }),
+      makeCandidate("headroom", { availableCapacity: 120 }),
+    ]);
+    assert.deepEqual(r.ranked.map((c) => c.candidateId), ["abundant", "headroom", "tight"]);
+    close(r.ranked[0]!.factors.capacity, 0.875);
+    close(r.ranked[1]!.factors.capacity, 0.75);
+    close(r.ranked[2]!.factors.capacity, 0.5);
+    close(r.ranked[0]!.contributions.capacity, 0.25 * 0.875);
+    close(r.ranked[1]!.contributions.capacity, 0.25 * 0.75);
+    close(r.ranked[2]!.contributions.capacity, 0.25 * 0.5);
   });
 
   it("contributions sum to the score and explanation shares sum to 1", () => {
@@ -89,7 +105,7 @@ describe("matchCollaborators (Algorithm 1, single-partner)", () => {
     assert.deepEqual(r.rejected[0]!.reasons, ["WORKLOAD"]);
   });
 
-  it("explanation: summary, strongest/weakest and capacity flag under partial capacity", () => {
+  it("explanation: summary, strongest/weakest and capacity flag only under partial capacity", () => {
     const r = matchCollaborators(makeRequirement(), [makeCandidate("p", { availableCapacity: 30, ratingCount: 0 })], {
       config: { feasibility: { minCapacityFraction: 0.5 } },
     });
@@ -98,6 +114,9 @@ describe("matchCollaborators (Algorithm 1, single-partner)", () => {
     assert.equal(e.strongest, "skill");
     assert.ok(e.flags.some((f) => f.startsWith("Covers 50%")));
     assert.ok(e.flags.includes("No rating history yet"));
+
+    const full = matchCollaborators(makeRequirement(), [makeCandidate("f", { availableCapacity: 60 })]);
+    assert.ok(!full.ranked[0]!.explanation.flags.some((f) => f.startsWith("Covers ")));
   });
 
   it("does not mutate its inputs", () => {

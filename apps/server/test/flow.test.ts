@@ -155,6 +155,24 @@ describe("recommendations (matching engine integration)", () => {
     assert.equal(r2.recommendations[0]!.entrepreneurId, pro.entrepreneurId);
     assert.equal(r2.recommendations[1]!.entrepreneurId, rookie.entrepreneurId);
   });
+
+  it("capacity headroom influences ranking when other factors are equal and breakdowns match", async () => {
+    const h = createHarness();
+    const a = await makeUser(h, "Meera", { capacity: 40 });
+    const tight = await makeUser(h, "Tight", { capacity: 60, committed: 0, lat: GUNTUR.lat + km(2) });
+    const roomy = await makeUser(h, "Roomy", { capacity: 180, committed: 0, lat: GUNTUR.lat + km(2) });
+    const o = await h.services.orders.create(a, orderInput()); // excess = 60
+    const run = await h.services.recommendations.run(a, o.id);
+    assert.deepEqual(run.recommendations.map((r) => r.entrepreneurId), [roomy.entrepreneurId, tight.entrepreneurId]);
+    const [top, second] = run.recommendations;
+    assert.ok(top!.factors.capacity > second!.factors.capacity);
+    assert.ok(top!.contributions.capacity > second!.contributions.capacity);
+    for (const r of run.recommendations) {
+      const sum = r.explanation.factors.reduce((acc, f) => acc + f.weight * f.score, 0);
+      assert.ok(Math.abs(sum - r.score) < 1e-9);
+      assert.equal(r.explanation.factors.find((f) => f.key === "capacity")!.score, r.factors.capacity);
+    }
+  });
 });
 
 describe("collaboration lifecycle", () => {

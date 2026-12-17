@@ -20,10 +20,20 @@ export function skillScore(required: readonly string[], candidate: readonly stri
   return hits / R.size;
 }
 
-/** Eq. 5: min(C_i / E, 1). Requires E > 0. */
+/**
+ * Headroom-aware capacity score in [0, 1] extending Eq. 5. Requires E > 0.
+ * Under single-partner coverage (C_i >= E), rewards spare headroom above E instead of
+ * clamping every feasible candidate to 1:
+ *   - C_i <= 0:     0
+ *   - 0 < C_i < E:  0.5 * (C_i / E)   in (0, 0.5)
+ *   - C_i >= E:     1 - E / (2 * C_i) in [0.5, 1)
+ */
 export function capacityScore(availableCapacity: number, excess: number): number {
   if (!(excess > 0)) throw new ValidationError(["excess workload must be > 0"]);
-  return Math.min(Math.max(availableCapacity, 0) / excess, 1);
+  const c = Math.max(availableCapacity, 0);
+  if (c === 0) return 0;
+  if (c < excess) return 0.5 * (c / excess);
+  return 1 - excess / (2 * c);
 }
 
 /** Eq. 6: max(0, 1 - d_i / d_max). */

@@ -7,7 +7,7 @@ Primary reference: the presented paper (Springer LNCS format). Notation follows 
 | Eq. 1 | E = max(0, D − C) | `engine.ts` `prepareMatch` |
 | Eqs. 2–3 | Feasibility indicator F_i, feasible set F | `feasibility.ts` `evaluateFeasibility` |
 | Eq. 4 | S_skill = \|R ∩ K_i\| / \|R\| | `factors.ts` `skillScore` |
-| Eq. 5 | S_capacity = min(C_i / E, 1) | `factors.ts` `capacityScore` |
+| Eq. 5 | S_capacity = min(C_i / E, 1) (published); extended with headroom scoring in code | `factors.ts` `capacityScore` (see `CAPACITY_SCORING_LIMITATION.md`) |
 | Eq. 6 | S_location = max(0, 1 − d_i / d_max) | `factors.ts` `locationScore` |
 | Eq. 7 | S_availability = min(T_overlap / T_req, 1) | `factors.ts` `availabilityScore` |
 | Eq. 8 | S_reliability = R_i, S_experience = X_i in [0,1] | `reliability.ts` (normalization helpers) |
@@ -17,7 +17,8 @@ Primary reference: the presented paper (Springer LNCS format). Notation follows 
 | Algorithm 1 | Steps 1–8 | `engine.ts` `matchCollaborators` |
 | Sec. 6.2 | Random Eligible, Nearest, Skill-Only baselines | `baselines.ts` |
 | Table 4 | Scenarios S1–S7 | `test/scenarios.test.ts` (behavioural checks only) |
-| Eqs. 12–16 | Top-1, Top-3, acceptance, distance, matching time | Not implemented yet (Phase 5) |
+| Eqs. 12–13 | Top-1, Top-3 | Not implemented yet (paper's 82% / 90% are historical prototype figures, not reproduced or re-evaluated here) |
+| Eqs. 14–16 | Acceptance rate, average distance, matching time | `apps/server/src/services/analytics.ts` (and logged run duration) |
 
 ## Implementation choices the paper does not specify
 
@@ -25,7 +26,8 @@ These are exposed in `config.ts` / `reliability.ts` so they can be changed and r
 
 | Item | Choice | Why it needs a decision |
 |---|---|---|
-| Capacity filter | C_i ≥ 1.0 × E (candidate covers the whole excess). **Approved.** | With 1.0, S_capacity is 1 for every feasible candidate, so the capacity factor cannot change the ranking. See `CAPACITY_SCORING_LIMITATION.md`. |
+| Capacity filter | C_i ≥ 1.0 × E (candidate covers the whole excess). **Approved.** | Preserves single-partner order coverage. With the paper's original Eq. 5 (`min(C_i / E, 1)`), every feasible candidate scored `1.0`. See the headroom extension below and `CAPACITY_SCORING_LIMITATION.md`. |
+| Capacity score (extension) | `0` if `C_i <= 0`; `0.5 * (C_i / E)` if `0 < C_i < E`; `1 - E / (2 * C_i)` if `C_i >= E` | Implementation extension over Eq. 5 so feasible partners (`C_i >= E`) are differentiated by spare capacity headroom while keeping the 25% weight active. Paper's historical Top-1 (82%) / Top-3 (90%) figures have not been re-evaluated under this extension. |
 | Workload filter | workload ≤ 0.9 | Paper lists "acceptable current workload" without a threshold |
 | Skill filter | coverage ≥ 0.5 | "Compatible skills" is undefined |
 | Availability filter | ≥ 50% of the required window, and ≥ preparation hours | "Compatible availability" / "enough preparation time" are undefined |

@@ -1,38 +1,34 @@
-# Limitation: the capacity factor does not discriminate between feasible candidates
+# Capacity scoring: original Eq. 5 limitation and headroom-aware extension
 
-**Decision recorded:** the project keeps the paper's matching algorithm unchanged and sets
-`minCapacityFraction = 1`, so a candidate is feasible only if their free capacity covers the whole
-excess workload (C_i ≥ E).
+**Status:** Resolved by an implementation extension while preserving single-partner feasibility (`minCapacityFraction = 1`, `C_i >= E`) and the paper's 25% capacity weight.
 
-## The issue
+## The original Eq. 5 limitation
 
-The paper defines the capacity score as (Eq. 5)
+The research paper defines the capacity factor score as (Eq. 5):
 
     S_capacity,i = min(C_i / E, 1)
 
-If every feasible candidate has C_i ≥ E, then C_i / E ≥ 1 and the score is exactly 1 for all of them.
-The capacity factor still carries its 25% weight, but it adds the same 0.25 to every candidate, so
-it **cannot change the ranking**. In practice the ranking is decided by the other five factors
-(skill 30%, location 15%, availability 15%, reliability 10%, experience 5%).
+Because HomeCollab sets `minCapacityFraction = 1` in `packages/matching-engine/src/config.ts` so a single feasible partner can cover the entire excess workload (`C_i >= E`), every candidate passing feasibility had `C_i / E >= 1`. Under Eq. 5, `S_capacity,i` clamped to exactly `1` for every feasible candidate:
 
-A partner with 200 free units and one with exactly the 60 needed get the same capacity score.
-Headroom, which would make the first partner safer, is not rewarded.
+- The 25% capacity weight (`0.25`) added an identical constant `0.25` to all feasible candidates and **could not change candidate rankings**.
+- A partner with 200 free units and a partner with exactly the 60 units needed received the same capacity score, leaving headroom unrewarded.
+- In practice, rankings among feasible candidates were decided solely by the remaining five factors (skill 30%, location 15%, availability 15%, reliability 10%, experience 5%).
 
-## Consequences in this application
+## Implemented headroom-aware extension
 
-- Scores of feasible candidates are compressed toward the top, because 25 points are always earned.
-- The recommendation screen shows a note when all listed partners score 100% on capacity.
-- The weight sensitivity and ablation studies listed in the paper's future work will show the
-  capacity factor as having no effect when `minCapacityFraction = 1`. That is a property of the
-  rule above, not evidence that capacity is unimportant.
+To preserve the single-partner feasibility rule (`C_i >= E`, `workloadRatio <= 0.9`) and the 25% weight while allowing available capacity to differentiate feasible candidates, `capacityScore(availableCapacity, excess)` in `packages/matching-engine/src/factors.ts` extends Eq. 5 as follows (for `E > 0`, `C_i = max(availableCapacity, 0)`):
 
-## Options that were considered and not adopted (for now)
+    S_capacity,i =
+      0                   if C_i = 0
+      0.5 * (C_i / E)     if 0 < C_i < E     (in (0, 0.5))
+      1 - E / (2 * C_i)   if C_i >= E        (in [0.5, 1))
 
-| Option | Effect | Why not now |
-|---|---|---|
-| `minCapacityFraction` < 1 (e.g. 0.5) | Eq. 5 gives partial credit, so the factor discriminates | A recommended partner might cover only part of the order; needs multi-partner splitting to be complete |
-| Headroom-based capacity score (reward extra capacity) | Discriminates among full-capacity partners | Changes the paper's formula |
-| Multi-partner order splitting | Uses partial capacities properly | Planned as a later extension |
+How this addresses the limitation:
 
-`minCapacityFraction` is a configuration value in `packages/matching-engine/src/config.ts`; the
-engine already supports values below 1 and its tests cover that case.
+- **Continuous and monotonic:** Exact-fit candidates (`C_i = E`, zero headroom) score `0.50`; candidates with `2E` score `0.75`; candidates with `3E` score `0.833`, approaching `1.0` asymptotically without saturating on small-excess orders.
+- **Active 25% ranking contribution:** Feasible candidates with higher free capacity receive strictly higher capacity scores and weighted contributions, changing rankings when other factors are equal.
+- **Accurate explanations:** Partial-coverage flags (`Covers X% of the excess workload`) in `packages/matching-engine/src/explain.ts` are emitted only when `C_i < E` (under custom configs with `minCapacityFraction < 1`), and the obsolete 100%-capacity banner in `OrderDetail.tsx` has been removed.
+
+## Relationship to the research paper
+
+The paper's published Eq. 5 (`min(C_i / E, 1)`), seven-stage methodology, mandatory feasibility constraints, and six-factor weights (`30% / 25% / 15% / 15% / 10% / 5%`) remain the baseline reference. The paper's reported prototype comparison figures (**Top-1: 82%**, **Top-3: 90%**) are preserved as historical results from the original formulation and have **not** been reproduced or re-evaluated using the updated headroom-aware implementation.

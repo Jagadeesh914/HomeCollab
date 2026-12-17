@@ -119,11 +119,6 @@ function RunResults({ run, order, onSent }: { run: RecommendationRunDto; order: 
       <p className="mb-4 text-sm text-ink-soft">
         {d.feasible} of {d.evaluated} nearby entrepreneur{d.evaluated > 1 ? "s" : ""} could take this order. They are ranked by a weighted score of six factors. Matched in {run.durationMs.toFixed(1)} ms.
       </p>
-      {run.recommendations.length > 0 && run.recommendations.every((r) => r.factors.capacity === 1) ? (
-        <p className="mb-4 rounded-xl border border-brand-100 bg-brand-50 px-4 py-3 text-sm text-brand-800">
-          Every listed partner has enough free capacity for the whole overflow, so the capacity factor scores 100% for all of them and does not change their order. Ranking is decided by the other five factors.
-        </p>
-      ) : null}
       <ul className="space-y-4">
         {run.recommendations.map((r, i) => <RecommendationCard key={r.entrepreneurId} rec={r} order={order} runId={run.runId} onSent={onSent} defaultOpen={i === 0} />)}
       </ul>

@@ -110,7 +110,7 @@ export function matchCollaborators(
       factors: s.factors,
       contributions: s.contributions,
       metrics: s.metrics,
-      explanation: buildExplanation(s, weights),
+      explanation: buildExplanation(s, weights, excess),
     })),
     rejected: prepared.rejected,
     diagnostics,

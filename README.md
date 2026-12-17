@@ -191,28 +191,20 @@ engine's input, calls `matchCollaborators`, logs the run, and returns the result
 
 Full detail in [docs/TESTING.md](docs/TESTING.md). Summary:
 
-**Executed and passing where this code was written**
-- Matching engine: 52 unit tests (including a mutation check that deliberately broken code fails them).
-- Server: 74 tests covering authentication, profiles, orders, the engine integration, the whole
-  collaboration lifecycle, authorization, validation, rate limiting, the synthetic seed data, and the
-  in-memory repository contract.
-- 3 browser end-to-end journeys (Playwright, Chromium) driving the real UI against the real API logic
-  and in-memory data.
-- Screenshots of the main pages at desktop and phone widths were reviewed.
+**Executed and passing**
+- Matching engine: 53 unit tests passed (0 failed; includes headroom-aware capacity scoring, feasibility rules, and ranking determinism).
+- Server: 75 tests passed, 0 failed, 1 skipped (`DrizzleRepo` PostgreSQL contract skipped because `TEST_DATABASE_URL` was unavailable).
+- Combined unit and integration tests: 128 passed, 0 failed, 1 skipped.
+- TypeScript type checks (`npm run typecheck`): passed across all four workspaces (`@homecollab/matching-engine`, `@homecollab/shared`, `@homecollab/server`, `@homecollab/web`).
+- Frontend production build (`npm run build`): passed (`vite build`).
+- Browser end-to-end tests (`npm run e2e`): 3 Playwright Chromium journeys passed (0 failed) against the Express + in-memory server (`npm run start:memory`).
 
-**Written but NOT executed (could not install or run them there)**
-- The Express wiring, the PostgreSQL repository (Drizzle) and the SQL migration against a real
-  PostgreSQL, the Docker Compose file, and the Vite production build. The same repository tests are
-  written to run against PostgreSQL (`TEST_DATABASE_URL`), but have not been run.
-- The web app was type-checked only against stand-in React typings, and built with esbuild rather
-  than Vite for the browser tests.
+**Not executed (PostgreSQL unavailable)**
+- The PostgreSQL repository (`DrizzleRepo`), SQL migration (`0000_init.sql`), `db:seed`, and Docker Compose against a live PostgreSQL instance remain unverified because `TEST_DATABASE_URL` was unavailable. Run `TEST_DATABASE_URL=postgres://... npm test -w @homecollab/server` once PostgreSQL is running.
 
-**No experimental results.** The paper's Top-1/Top-3 figures have not been reproduced; nothing in this
-repository claims they have. Acceptance rate, average distance and matching time are computed from
-real records in the Analytics page and show N/A until data exists.
+**No experimental results.** The paper's historical prototype figures (**Top-1: 82%**, **Top-3: 90%**) belong to the original Eq. 5 formulation and have not been reproduced or re-evaluated using the updated implementation; nothing in this repository claims they have. Acceptance rate, average distance and matching time are computed from real records in the Analytics page and show N/A until data exists.
 
-**Known limitations**
-- With the approved whole-excess capacity rule, the capacity factor scores 100% for every feasible
-  candidate and cannot change the ranking ([details](docs/CAPACITY_SCORING_LIMITATION.md)).
+**Notes and known scope limits**
+- HomeCollab preserves the paper's six-factor weights and whole-excess feasibility rule (`C_i >= E`), and extends Eq. 5 with headroom-aware capacity scoring so feasible candidates with greater free capacity rank higher ([details](docs/CAPACITY_SCORING_LIMITATION.md)).
 - One partner per order. Multi-partner splitting is a planned extension, not implemented.
 - Distances are straight-line; times use a fixed UTC+05:30 offset; no e-mail verification or password reset.

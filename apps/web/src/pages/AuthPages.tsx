@@ -42,8 +42,7 @@ export function Login() {
     setBusy(true);
     setError(null);
     try {
-      await login(email, password);
-      navigate("/app", { replace: true });
+      await login(email, password, () => navigate("/app", { replace: true }));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not sign in. Please try again.");
     } finally {
@@ -95,11 +94,13 @@ export function Register() {
     setError(null);
     setFields({});
     try {
-      await register({
-        email: form.email, password: form.password, businessName: form.businessName, ownerName: form.ownerName, city: form.city,
-        lat: coords?.lat ?? preset.lat, lng: coords?.lng ?? preset.lng, capacityUnits: Math.max(0, Math.round(Number(form.capacityUnits) || 0)),
-      });
-      navigate("/app/profile", { replace: true });
+      await register(
+        {
+          email: form.email, password: form.password, businessName: form.businessName, ownerName: form.ownerName, city: form.city,
+          lat: coords?.lat ?? preset.lat, lng: coords?.lng ?? preset.lng, capacityUnits: Math.max(0, Math.round(Number(form.capacityUnits) || 0)),
+        },
+        () => navigate("/app/profile", { replace: true }),
+      );
     } catch (err) {
       if (err instanceof ApiError) {
         setFields(err.fields);

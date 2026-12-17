@@ -29,9 +29,17 @@ describe("factor scores (Eqs. 4-7)", () => {
     assert.equal(skillScore(["a"], []), 0);
     assert.throws(() => skillScore([], ["a"]), ValidationError);
   });
-  it("capacity: min(C/E, 1)", () => {
-    close(capacityScore(40, 60), 2 / 3);
-    assert.equal(capacityScore(90, 60), 1);
+  it("capacity: headroom-aware score in [0, 1] across partial and full coverage", () => {
+    assert.equal(capacityScore(0, 60), 0);
+    close(capacityScore(30, 60), 0.25);
+    close(capacityScore(40, 60), 1 / 3);
+    assert.equal(capacityScore(60, 60), 0.5);
+    close(capacityScore(90, 60), 2 / 3);
+    assert.equal(capacityScore(120, 60), 0.75);
+    close(capacityScore(180, 60), 5 / 6);
+    assert.ok(capacityScore(180, 60) > capacityScore(120, 60));
+    assert.ok(capacityScore(120, 60) > capacityScore(60, 60));
+    assert.ok(capacityScore(10_000, 60) < 1);
     assert.throws(() => capacityScore(10, 0), ValidationError);
   });
   it("location: max(0, 1 - d/dmax)", () => {

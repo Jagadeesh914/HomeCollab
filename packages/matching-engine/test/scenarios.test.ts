@@ -42,14 +42,21 @@ describe("paper scenarios (behavioural checks)", () => {
     assert.equal(r.ranked.length, 0);
   });
 
-  it("S5 similar location, different capacity: larger capacity ranks higher (partial capacity allowed)", () => {
-    const r = matchCollaborators(
+  it("S5 similar location, different capacity: larger capacity ranks higher (partial and full coverage)", () => {
+    const partial = matchCollaborators(
       makeRequirement(),
       [makeCandidate("half", { availableCapacity: 30 }), makeCandidate("full", { availableCapacity: 60 })],
       { config: { feasibility: { minCapacityFraction: 0.5 } } },
     );
-    assert.deepEqual(r.ranked.map((c) => c.candidateId), ["full", "half"]);
-    assert.ok(Math.abs(r.ranked[0]!.score - r.ranked[1]!.score - 0.125) < 1e-9); // 0.25 * (1 - 0.5)
+    assert.deepEqual(partial.ranked.map((c) => c.candidateId), ["full", "half"]);
+    assert.ok(Math.abs(partial.ranked[0]!.score - partial.ranked[1]!.score - 0.0625) < 1e-9); // 0.25 * (0.5 - 0.25)
+
+    const full = matchCollaborators(
+      makeRequirement(),
+      [makeCandidate("tight", { availableCapacity: 60 }), makeCandidate("roomy", { availableCapacity: 120 })],
+    );
+    assert.deepEqual(full.ranked.map((c) => c.candidateId), ["roomy", "tight"]);
+    assert.ok(Math.abs(full.ranked[0]!.score - full.ranked[1]!.score - 0.0625) < 1e-9); // 0.25 * (0.75 - 0.5)
   });
 
   it("S6 strong candidate unavailable: excluded before ranking, weaker feasible one recommended", () => {
