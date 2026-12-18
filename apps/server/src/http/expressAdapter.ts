@@ -22,6 +22,10 @@ export function createExpressApp({
   if (trustProxy) app.set("trust proxy", 1);
   app.use("/api", (req, res, next) => {
     const origin = req.headers.origin;
+    console.log("[CORS CHECK]", {
+      origin,
+      allowedOrigins,
+    });
 
     if (origin && allowedOrigins.includes(origin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
