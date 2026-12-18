@@ -4,3 +4,9 @@ dist
 *.log
 test-results
 playwright-report
+
+# Documentation and presentation files
+HomeCollab_Project_Report/
+HomeCollab_Project_Presentation/
+*.zip
+.DS_Store
