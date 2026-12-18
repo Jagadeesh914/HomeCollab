@@ -3,15 +3,21 @@ import type { Services } from "../services";
 import { unauthenticated } from "../domain/errors";
 import type { Actor } from "../services";
 import {
+  allocateSplitSchema,
   availabilitySchema,
   createOrderSchema,
+  forgotPasswordSchema,
   loginSchema,
   profilePatchSchema,
   ratingSchema,
+  reassignSchema,
   registerSchema,
+  resendVerificationSchema,
+  resetPasswordSchema,
   roleQuerySchema,
   sendRequestSchema,
   skillsSchema,
+  verifyEmailSchema,
 } from "./schemas";
 import type { Route, RouteContext } from "./types";
 
@@ -57,6 +63,35 @@ export function buildRoutes(s: Services): Route[] {
         return { body: { me: await s.auth.me(a.userId, a.entrepreneurId) } };
       },
     },
+    {
+      method: "POST", path: "/api/auth/verify-email", auth: false, rateLimited: true,
+      handler: async (c) => {
+        const { token } = verifyEmailSchema.parse(c.body);
+        return { body: await s.auth.verifyEmail(token) };
+      },
+    },
+    {
+      method: "POST", path: "/api/auth/resend-verification", auth: false, rateLimited: true,
+      handler: async (c) => {
+        const input = resendVerificationSchema.parse(c.body ?? {});
+        return { body: await s.auth.resendVerification({ actor: c.actor, email: input.email }) };
+      },
+    },
+    {
+      method: "POST", path: "/api/auth/forgot-password", auth: false, rateLimited: true,
+      handler: async (c) => {
+        const { email } = forgotPasswordSchema.parse(c.body);
+        return { body: await s.auth.forgotPassword(email) };
+      },
+    },
+    {
+      method: "POST", path: "/api/auth/reset-password", auth: false, rateLimited: true,
+      handler: async (c) => {
+        const { token, password } = resetPasswordSchema.parse(c.body);
+        await s.auth.resetPassword(token, password);
+        return { body: { message: "Your password has been reset. You can now sign in with your new password." }, session: null };
+      },
+    },
 
     // ----- profile, skills, availability -----
     { method: "GET", path: "/api/profile", auth: true, handler: async (c) => ({ body: { profile: await s.profile.get(actor(c)) } }) },
@@ -99,6 +134,25 @@ export function buildRoutes(s: Services): Route[] {
       handler: async (c) => ({ body: { run: await s.recommendations.latest(actor(c), id(c)) } }),
     },
     {
+      method: "POST", path: "/api/orders/:id/split-plan", auth: true,
+      handler: async (c) => ({ status: 201, body: { plan: await s.recommendations.planSplit(actor(c), id(c)) } }),
+    },
+    {
+      method: "POST", path: "/api/orders/:id/allocations", auth: true,
+      handler: async (c) => ({
+        status: 201,
+        body: { collaborations: await s.collaborations.allocateSplit(actor(c), id(c), allocateSplitSchema.parse(c.body)) },
+      }),
+    },
+    {
+      method: "POST", path: "/api/orders/:id/reassign", auth: true,
+      handler: async (c) => {
+        const { message } = reassignSchema.parse(c.body ?? {});
+        const out = await s.collaborations.reassignRemaining(actor(c), id(c), s.recommendations, message);
+        return { status: 201, body: out };
+      },
+    },
+    {
       method: "POST", path: "/api/orders/:id/requests", auth: true,
       handler: async (c) => ({ status: 201, body: { collaboration: await s.collaborations.sendRequest(actor(c), id(c), sendRequestSchema.parse(c.body)) } }),
     },
@@ -111,12 +165,18 @@ export function buildRoutes(s: Services): Route[] {
     { method: "GET", path: "/api/collaborations/:id", auth: true, handler: async (c) => ({ body: { collaboration: await s.collaborations.one(actor(c), id(c)) } }) },
     { method: "POST", path: "/api/collaborations/:id/accept", auth: true, handler: async (c) => ({ body: { collaboration: await s.collaborations.accept(actor(c), id(c)) } }) },
     { method: "POST", path: "/api/collaborations/:id/reject", auth: true, handler: async (c) => ({ body: { collaboration: await s.collaborations.reject(actor(c), id(c)) } }) },
+    { method: "POST", path: "/api/collaborations/:id/start", auth: true, handler: async (c) => ({ body: { collaboration: await s.collaborations.start(actor(c), id(c)) } }) },
     { method: "POST", path: "/api/collaborations/:id/cancel", auth: true, handler: async (c) => ({ body: { collaboration: await s.collaborations.cancel(actor(c), id(c)) } }) },
     { method: "POST", path: "/api/collaborations/:id/complete", auth: true, handler: async (c) => ({ body: { collaboration: await s.collaborations.complete(actor(c), id(c)) } }) },
     {
       method: "POST", path: "/api/collaborations/:id/ratings", auth: true,
       handler: async (c) => ({ status: 201, body: { collaboration: await s.collaborations.rate(actor(c), id(c), ratingSchema.parse(c.body)) } }),
     },
+
+    // ----- notifications -----
+    { method: "GET", path: "/api/notifications", auth: true, handler: async (c) => ({ body: await s.notifications.list(actor(c)) }) },
+    { method: "POST", path: "/api/notifications/read-all", auth: true, handler: async (c) => ({ body: await s.notifications.markAllRead(actor(c)) }) },
+    { method: "POST", path: "/api/notifications/:id/read", auth: true, handler: async (c) => ({ body: { notification: await s.notifications.markRead(actor(c), id(c)) } }) },
 
     // ----- analytics -----
     { method: "GET", path: "/api/analytics/summary", auth: true, handler: async (c) => ({ body: { analytics: await s.analytics.summary(actor(c)) } }) },

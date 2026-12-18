@@ -1,0 +1,13 @@
+erDiagram
+  users ||--|| entrepreneurs : "has profile"
+  users ||--o{ auth_tokens : "issues"
+  users ||--o{ notifications : "receives"
+  entrepreneurs ||--o{ availability_slots : "defines weekly IST slots"
+  entrepreneurs }o--o{ skills : "entrepreneur_skills"
+  entrepreneurs ||--o{ orders : "creates"
+  orders }o--o{ skills : "order_skills"
+  orders ||--o{ recommendation_runs : "logs"
+  orders ||--o{ collaboration_requests : "allocates"
+  entrepreneurs ||--o{ collaboration_requests : "requester / partner"
+  recommendation_runs |o--o{ collaboration_requests : "audit run_id"
+  collaboration_requests ||--o{ ratings : "rated by both parties"

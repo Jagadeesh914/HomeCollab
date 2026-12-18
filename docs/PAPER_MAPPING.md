@@ -1,6 +1,6 @@
 # Paper to code mapping
 
-Primary reference: the presented paper (Springer LNCS format). Notation follows the paper.
+Primary reference: the presented paper (Springer LNCS format). Notation follows the paper. HomeCollab uses a deterministic weighted multi-factor matching algorithm (not a trained machine-learning model).
 
 | Paper | Meaning | Code |
 |---|---|---|
@@ -17,7 +17,7 @@ Primary reference: the presented paper (Springer LNCS format). Notation follows 
 | Algorithm 1 | Steps 1–8 | `engine.ts` `matchCollaborators` |
 | Sec. 6.2 | Random Eligible, Nearest, Skill-Only baselines | `baselines.ts` |
 | Table 4 | Scenarios S1–S7 | `test/scenarios.test.ts` (behavioural checks only) |
-| Eqs. 12–13 | Top-1, Top-3 | Not implemented yet (paper's 82% / 90% are historical prototype figures, not reproduced or re-evaluated here) |
+| Eqs. 12–13 | Top-1, Top-3 | `evaluation.ts` `evaluateScenarios` + `benchmark.ts` (`npm run evaluate`). Synthetic benchmark results (`100.0%` Top-1 / `100.0%` Top-3 on 20 curated scenarios) are new measurements, distinct from the paper's historical `82%` / `90%` prototype figures (not reproduced here) |
 | Eqs. 14–16 | Acceptance rate, average distance, matching time | `apps/server/src/services/analytics.ts` (and logged run duration) |
 
 ## Implementation choices the paper does not specify
@@ -53,4 +53,4 @@ None of these defaults has been validated on real data.
 | R_i | Bayesian-smoothed star ratings; a partner who withdraws after accepting counts as one 1-star outcome |
 | X_i | log-scaled count of completed collaborations plus self-declared past orders |
 | Distance | straight-line (Haversine) distance from the order location to the candidate's stored position |
-| Capacity reservation | accepting a request adds the order's excess to the partner's committed units; completing or cancelling releases it |
+| Capacity reservation | accepting a request adds `request.quantityUnits` to the partner's committed units; `start` moves `accepted -> in_progress` without double-counting capacity; completing or cancelling releases it. Multi-partner splitting (`splitting.ts` `planOrderSplit`) allocates across multiple distinct eligible partners without exceeding `excessUnits` or partner capacity. Real user matching is isolated from synthetic (`isSynthetic`) demo profiles |

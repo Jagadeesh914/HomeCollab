@@ -1,9 +1,23 @@
-import type { CancelledBy, OrderStatus, RequestStatus } from "@homecollab/shared";
+import type { CancelledBy, NotificationType, OrderStatus, RequestStatus } from "@homecollab/shared";
+
+export type AuthTokenPurpose = "email_verification" | "password_reset";
 
 export interface UserRecord {
   id: string;
   email: string;
   passwordHash: string;
+  emailVerifiedAt: Date | null;
+  sessionVersion: number;
+  createdAt: Date;
+}
+
+export interface AuthTokenRecord {
+  id: string;
+  userId: string;
+  purpose: AuthTokenPurpose;
+  tokenHash: string;
+  expiresAt: Date;
+  usedAt: Date | null;
   createdAt: Date;
 }
 
@@ -71,6 +85,11 @@ export interface StoredRecommendation {
   overlapHours: number;
   ratingCount: number;
   reliabilityScore: number;
+  availableCapacity?: number;
+  matchedSkills?: string[];
+  missingSkills?: string[];
+  completedCollaborations?: number;
+  experienceScore?: number;
 }
 
 export interface StoredRunResult {
@@ -114,8 +133,21 @@ export interface RequestRecord {
   createdAt: Date;
   respondedAt: Date | null;
   acceptedAt: Date | null;
+  startedAt: Date | null;
   completedAt: Date | null;
   updatedAt: Date;
+}
+
+export interface NotificationRecord {
+  id: string;
+  userId: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  link: string | null;
+  dedupKey: string | null;
+  readAt: Date | null;
+  createdAt: Date;
 }
 
 export interface RatingRecord {

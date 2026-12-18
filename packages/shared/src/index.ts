@@ -9,9 +9,9 @@ export type { Explanation, FactorKey, FactorScores, MatchStatus, FeasibilityReas
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
 
 export type OrderStatus = "open" | "matched" | "fulfilled" | "cancelled";
-export type RequestStatus = "pending" | "accepted" | "rejected" | "cancelled" | "completed";
+export type RequestStatus = "pending" | "accepted" | "in_progress" | "rejected" | "cancelled" | "completed";
 export type CancelledBy = "requester" | "partner" | "system";
-export type CollaborationAction = "accept" | "reject" | "cancel" | "complete" | "rate";
+export type CollaborationAction = "accept" | "reject" | "start" | "cancel" | "complete" | "rate";
 
 /** Preset locations (approximate city-centre coordinates) used by the sign-up form and demo data. */
 export const CITY_PRESETS = [
@@ -77,9 +77,15 @@ export interface MeDto {
   userId: string;
   entrepreneurId: string;
   email: string;
+  emailVerified: boolean;
   businessName: string;
   ownerName: string;
   isSynthetic: boolean;
+}
+
+export interface AuthNoticeDto {
+  message: string;
+  deliveryMode?: "webhook" | "dev-log" | "unconfigured";
 }
 
 export interface AvailabilitySlotDto {
@@ -100,6 +106,14 @@ export interface OrderDto {
   ownCapacityUnits: number;
   /** E = max(0, D - C). */
   excessUnits: number;
+  /** Total units currently accepted or completed across partner allocations. */
+  allocatedUnits: number;
+  /** Total units currently awaiting partner response in pending requests. */
+  pendingUnits: number;
+  /** Total units already completed across partner allocations. */
+  completedUnits: number;
+  /** Remaining excess units not yet accepted/completed: max(0, excessUnits - allocatedUnits). */
+  remainingUnits: number;
   windowStart: string;
   windowEnd: string;
   preparationHours: number;
@@ -126,6 +140,11 @@ export interface RecommendationDto {
   overlapHours: number;
   ratingCount: number;
   reliabilityScore: number;
+  availableCapacity?: number;
+  matchedSkills?: string[];
+  missingSkills?: string[];
+  completedCollaborations?: number;
+  experienceScore?: number;
   /** Status of an existing active request to this entrepreneur for this order. */
   requestStatus: RequestStatus | null;
 }
@@ -144,6 +163,56 @@ export interface RecommendationRunDto {
   };
   durationMs: number;
   recommendations: RecommendationDto[];
+}
+
+export type SplitMatchStatus =
+  | "COLLABORATION_NOT_REQUIRED"
+  | "FULL_ALLOCATION"
+  | "PARTIAL_ALLOCATION"
+  | "NO_SUITABLE_COLLABORATOR";
+
+export interface SplitAllocationDto {
+  rank: number;
+  entrepreneurId: string;
+  businessName: string;
+  city: string;
+  isSynthetic: boolean;
+  allocatedUnits: number;
+  availableCapacity: number;
+  score: number;
+  factors: FactorScores;
+  contributions: FactorScores;
+  explanation: Explanation;
+  distanceKm: number;
+  overlapHours: number;
+  ratingCount: number;
+  reliabilityScore: number;
+  matchedSkills?: string[];
+  missingSkills?: string[];
+  completedCollaborations?: number;
+  experienceScore?: number;
+  requestStatus: RequestStatus | null;
+}
+
+export interface SplitPlanDto {
+  runId: string;
+  orderId: string;
+  createdAt: string;
+  engineVersion: string;
+  status: SplitMatchStatus;
+  excessUnits: number;
+  targetUnits: number;
+  allocatedUnits: number;
+  remainingUnits: number;
+  totalEligibleCapacity: number;
+  shortfallReason: string | null;
+  diagnostics: {
+    evaluated: number;
+    feasible: number;
+    rejectedByReason: Record<FeasibilityReason, number>;
+  };
+  durationMs: number;
+  allocations: SplitAllocationDto[];
 }
 
 // ---------- Collaborations ----------
@@ -166,6 +235,8 @@ export interface CollaborationDto {
   id: string;
   orderId: string;
   orderTitle: string;
+  orderExcessUnits: number;
+  orderCreatorName: string;
   orderSkills: string[];
   windowStart: string;
   windowEnd: string;
@@ -179,6 +250,8 @@ export interface CollaborationDto {
   cancelledBy: CancelledBy | null;
   createdAt: string;
   respondedAt: string | null;
+  acceptedAt: string | null;
+  startedAt: string | null;
   completedAt: string | null;
   /** The viewer's role in this collaboration. */
   role: "requester" | "partner";
@@ -188,13 +261,37 @@ export interface CollaborationDto {
   allowedActions: CollaborationAction[];
 }
 
+export type NotificationType =
+  | "incoming_request"
+  | "request_accepted"
+  | "request_rejected"
+  | "work_started"
+  | "collaboration_completed"
+  | "collaboration_cancelled"
+  | "reassigned"
+  | "rating_received"
+  | "email_verified"
+  | "password_reset";
+
+export interface NotificationDto {
+  id: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  link: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
 // ---------- Analytics ----------
 export interface AnalyticsDto {
   orders: { total: number; open: number; matched: number; fulfilled: number; cancelled: number };
-  requestsSent: { total: number; pending: number; accepted: number; rejected: number; cancelled: number; completed: number };
-  requestsReceived: { total: number; pending: number; accepted: number; rejected: number; completed: number };
+  requestsSent: { total: number; pending: number; accepted: number; inProgress: number; rejected: number; cancelled: number; completed: number };
+  requestsReceived: { total: number; pending: number; accepted: number; inProgress: number; rejected: number; completed: number };
   /** Paper Eq. 14: requests ever accepted / requests sent x 100. Null when none were sent. */
   acceptanceRate: number | null;
+  /** Completed collaborations / ever accepted collaborations x 100. Null when none were accepted. */
+  completionRate: number | null;
   /** Paper Eq. 15: mean distance of accepted collaborations (km). Null when none. */
   averageCollaborationDistanceKm: number | null;
   /** Paper Eq. 16: mean engine matching time over this user's recommendation runs (ms). Null when none. */

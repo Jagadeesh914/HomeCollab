@@ -3,13 +3,12 @@
 HomeCollab implements the method from our presented research paper *"AI-Based Collaboration
 Platform for Home Entrepreneurs"*. When a home baker or cook gets more orders than they can make,
 the platform removes everyone who cannot take the order (capacity, workload, hours, skills,
-preparation time, distance) and ranks the rest with the paper's six-factor weighted score
-(skill 30%, capacity 25%, location 15%, availability 15%, reliability 10%, experience 5%).
+preparation time, distance) and ranks the rest with a deterministic weighted multi-factor
+algorithm using the paper's six factor weights (not a trained machine-learning model):
+Skill 30%, Capacity 25%, Location 15%, Availability 15%, Reliability 10%, Experience 5%.
 Every recommendation shows how much each factor contributed.
 
-You can register, set up your skills, capacity and weekly hours, log an excess order, get ranked
-and explained collaborator recommendations, send and answer collaboration requests, rate each
-other, and see analytics.
+You can register, verify your email, reset a forgotten password, set up your skills, capacity and weekly hours, log an excess order, get single-partner or multi-partner split collaborator recommendations, send and answer collaboration requests, rate each other, and see analytics.
 
 > **Honest status.** Please read [Status and what has been tested](#status-and-what-has-been-tested)
 > before relying on this. No experimental results from the paper have been reproduced, and some
@@ -117,6 +116,7 @@ are lost when you stop it. Good for a quick look; use PostgreSQL for anything re
 | `npm run dev:memory` | Same, but data in memory (no database needed) |
 | `npm test` | Unit and API-level tests for every package |
 | `npm run typecheck` | TypeScript checks |
+| `npm run evaluate` | Run Top-1 / Top-3 synthetic benchmark evaluation (20 scenarios) |
 | `npm run db:up` / `db:down` | Start / stop the Docker PostgreSQL |
 | `npm run db:migrate` | Apply database migrations |
 | `npm run db:seed` | Replace the synthetic demo data (your real accounts are untouched) |
@@ -168,6 +168,7 @@ engine's input, calls `matchCollaborators`, logs the run, and returns the result
 ## 9. Documentation
 
 - [docs/PAPER_MAPPING.md](docs/PAPER_MAPPING.md): paper equations to code, and every choice the paper leaves open
+- Phase 4 UI/UX refinement: persisted notifications, `in_progress` collaboration timeline (`Start work`), 7-section dashboard, 6-section profile with completion % & location/privacy controls, matched/missing skills breakdown, analytics `completionRate`, and synthetic demo isolation.
 - [docs/CAPACITY_SCORING_LIMITATION.md](docs/CAPACITY_SCORING_LIMITATION.md): the capacity-score limitation
 - [docs/API.md](docs/API.md): REST endpoints
 - [docs/SECURITY.md](docs/SECURITY.md): what is protected and what is not
@@ -192,19 +193,22 @@ engine's input, calls `matchCollaborators`, logs the run, and returns the result
 Full detail in [docs/TESTING.md](docs/TESTING.md). Summary:
 
 **Executed and passing**
-- Matching engine: 53 unit tests passed (0 failed; includes headroom-aware capacity scoring, feasibility rules, and ranking determinism).
-- Server: 75 tests passed, 0 failed, 1 skipped (`DrizzleRepo` PostgreSQL contract skipped because `TEST_DATABASE_URL` was unavailable).
-- Combined unit and integration tests: 128 passed, 0 failed, 1 skipped.
+- Matching engine: 64 unit tests passed (0 failed; covers headroom-aware capacity scoring, multi-partner splitting, Top-1/Top-3 evaluation, feasibility rules, and ranking determinism).
+- Server (in-memory without `TEST_DATABASE_URL`): 89 tests passed, 0 failed, 1 suite skipped (`DrizzleRepo` PostgreSQL contract — 12 tests — skipped when `TEST_DATABASE_URL` is unset; covers auth verification/reset, migration runner including `-- migrate: no-transaction`, multi-partner splitting, `in_progress` transitions, user-scoped notifications, synthetic isolation, concurrency locking, and HTTP routes).
+- PostgreSQL integration (`TEST_DATABASE_URL` set): 101 server tests passed (89 core server/migration tests + 12 `DrizzleRepo` PostgreSQL contract tests), verified in the PostgreSQL-enabled environment after splitting `0002_ui_notifications_and_status.sql` (`-- migrate: no-transaction`) and `0003_notifications_and_status.sql`.
+- Combined unit and integration tests: 153 passed (0 failed, 1 PostgreSQL suite skipped) without `TEST_DATABASE_URL`, or 165 passed with PostgreSQL integration enabled.
 - TypeScript type checks (`npm run typecheck`): passed across all four workspaces (`@homecollab/matching-engine`, `@homecollab/shared`, `@homecollab/server`, `@homecollab/web`).
 - Frontend production build (`npm run build`): passed (`vite build`).
-- Browser end-to-end tests (`npm run e2e`): 3 Playwright Chromium journeys passed (0 failed) against the Express + in-memory server (`npm run start:memory`).
+- Browser end-to-end tests (`npm run e2e`): 5 Playwright Chromium journeys passed (0 failed) against a fresh Express + in-memory server (`npm run start:memory`), including notifications, `Start work` (`in_progress`), 6-section profile, demo isolation banner, and mobile layout with zero uncaught page errors or 5xx responses.
+- Synthetic benchmark evaluation (`npm run evaluate`): 20 curated scenarios with independent domain ground truth (`proposed`: 20/20 = 100.0% Top-1, 100.0% Top-3; `skill-only`: 90.0% / 100.0%; `nearest`: 85.0% / 100.0%; `random-eligible`: 55.0% / 100.0%).
+- Dependency audit ([docs/SECURITY.md](docs/SECURITY.md)): `npm audit --omit=dev` reports **0 vulnerabilities**; full `npm audit` reports **4 moderate** dev-only vulnerabilities (`drizzle-kit` → `@esbuild-kit/esm-loader` → `@esbuild-kit/core-utils` → `esbuild`).
 
-**Not executed (PostgreSQL unavailable)**
-- The PostgreSQL repository (`DrizzleRepo`), SQL migration (`0000_init.sql`), `db:seed`, and Docker Compose against a live PostgreSQL instance remain unverified because `TEST_DATABASE_URL` was unavailable. Run `TEST_DATABASE_URL=postgres://... npm test -w @homecollab/server` once PostgreSQL is running.
+**Environment note for PostgreSQL checks**
+- When `TEST_DATABASE_URL` is unset, `DrizzleRepo` PostgreSQL tests skip automatically (`89` server tests run against `MemoryRepo`). To verify PostgreSQL locally against migrations `0000_init.sql`–`0003_notifications_and_status.sql`, run `TEST_DATABASE_URL=postgres://... npm test -w @homecollab/server`.
 
-**No experimental results.** The paper's historical prototype figures (**Top-1: 82%**, **Top-3: 90%**) belong to the original Eq. 5 formulation and have not been reproduced or re-evaluated using the updated implementation; nothing in this repository claims they have. Acceptance rate, average distance and matching time are computed from real records in the Analytics page and show N/A until data exists.
+**Historical paper results vs. new benchmark results.** The paper's historical prototype figures (**Top-1: 82%**, **Top-3: 90%**) belong to the original Eq. 5 formulation and have not been reproduced or re-evaluated on the paper's prototype dataset. The `npm run evaluate` figures above are new measurements on a separate 20-scenario synthetic benchmark dataset. Acceptance rate, average distance and matching time are computed from real records in the Analytics page and show N/A until data exists.
 
 **Notes and known scope limits**
-- HomeCollab preserves the paper's six-factor weights and whole-excess feasibility rule (`C_i >= E`), and extends Eq. 5 with headroom-aware capacity scoring so feasible candidates with greater free capacity rank higher ([details](docs/CAPACITY_SCORING_LIMITATION.md)).
-- One partner per order. Multi-partner splitting is a planned extension, not implemented.
-- Distances are straight-line; times use a fixed UTC+05:30 offset; no e-mail verification or password reset.
+- HomeCollab preserves the paper's six-factor weights and whole-excess feasibility rule (`C_i >= E`) for single-partner matching, extends Eq. 5 with headroom-aware capacity scoring ([details](docs/CAPACITY_SCORING_LIMITATION.md)), and supports multi-partner order splitting (`planOrderSplit`) when one partner cannot cover the entire excess.
+- Email verification and password reset use SHA-256 hashed one-time tokens. Without `EMAIL_WEBHOOK_URL`, development/test mode logs links to the server console instead of sending external email.
+- Distances are straight-line; times use a fixed UTC+05:30 offset.

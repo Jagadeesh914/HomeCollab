@@ -1,8 +1,11 @@
 import type { OrderStatus } from "@homecollab/shared";
 import type {
+  AuthTokenPurpose,
+  AuthTokenRecord,
   BoundingBox,
   CandidateBundle,
   EntrepreneurRecord,
+  NotificationRecord,
   OrderRecord,
   RatingRecord,
   ReliabilityAggregate,
@@ -14,11 +17,13 @@ import type {
 
 /** Raised by a repository when a uniqueness rule is violated. */
 export class UniqueViolationError extends Error {
-  constructor(readonly constraint: "email" | "active_request" | "order_accepted" | "rating") {
+  constructor(readonly constraint: "email" | "active_request" | "rating") {
     super(`Unique constraint violated: ${constraint}`);
     this.name = "UniqueViolationError";
   }
 }
+
+export type UserPatch = Partial<Pick<UserRecord, "emailVerifiedAt" | "passwordHash" | "sessionVersion">>;
 
 export type EntrepreneurPatch = Partial<
   Omit<EntrepreneurRecord, "id" | "userId" | "createdAt" | "isSynthetic">
@@ -27,7 +32,7 @@ export type EntrepreneurPatch = Partial<
 export type RequestPatch = Partial<
   Pick<
     RequestRecord,
-    "status" | "cancelledBy" | "respondedAt" | "acceptedAt" | "completedAt" | "updatedAt"
+    "status" | "cancelledBy" | "respondedAt" | "acceptedAt" | "startedAt" | "completedAt" | "updatedAt"
   >
 >;
 
@@ -43,12 +48,13 @@ export interface Repo {
   createUserWithProfile(user: UserRecord, entrepreneur: EntrepreneurRecord): Promise<void>;
   findUserByEmail(email: string): Promise<UserRecord | null>;
   getUserById(id: string): Promise<UserRecord | null>;
+  updateUser(id: string, patch: UserPatch): Promise<UserRecord>;
   getEntrepreneur(id: string, opts?: { forUpdate?: boolean }): Promise<EntrepreneurRecord | null>;
   getEntrepreneurByUserId(userId: string): Promise<EntrepreneurRecord | null>;
   getEntrepreneursByIds(ids: string[]): Promise<EntrepreneurRecord[]>;
   updateEntrepreneur(id: string, patch: EntrepreneurPatch, now: Date): Promise<EntrepreneurRecord>;
   /** Entrepreneurs open to collaboration inside the box, with skills and weekly slots. */
-  listCandidateBundles(opts: { excludeId: string; bbox: BoundingBox }): Promise<CandidateBundle[]>;
+  listCandidateBundles(opts: { excludeId: string; bbox: BoundingBox; isSynthetic?: boolean }): Promise<CandidateBundle[]>;
   deleteUsersByEmailSuffix(suffix: string): Promise<number>;
 
   // ----- skills and availability -----
@@ -58,9 +64,14 @@ export interface Repo {
   getSlots(entrepreneurId: string): Promise<SlotRecord[]>;
   replaceSlots(entrepreneurId: string, slots: SlotRecord[]): Promise<void>;
 
+  // ----- auth tokens -----
+  createAuthToken(token: AuthTokenRecord): Promise<void>;
+  invalidateUnusedAuthTokens(userId: string, purpose: AuthTokenPurpose, now: Date): Promise<void>;
+  consumeAuthToken(tokenHash: string, purpose: AuthTokenPurpose, now: Date): Promise<AuthTokenRecord | null>;
+
   // ----- orders -----
   createOrder(order: OrderRecord): Promise<void>;
-  getOrder(id: string): Promise<OrderRecord | null>;
+  getOrder(id: string, opts?: { forUpdate?: boolean }): Promise<OrderRecord | null>;
   getOrdersByIds(ids: string[]): Promise<OrderRecord[]>;
   listOrdersByRequester(requesterId: string, limit: number): Promise<OrderRecord[]>;
   updateOrderStatus(id: string, status: OrderStatus, now: Date): Promise<void>;
@@ -92,4 +103,10 @@ export interface Repo {
   getReliabilityAggregates(ids: string[]): Promise<Map<string, ReliabilityAggregate>>;
   /** Completed collaborations in which the entrepreneur took part (either side). */
   getCompletedCounts(ids: string[]): Promise<Map<string, number>>;
+
+  // ----- notifications -----
+  createNotification(notification: NotificationRecord): Promise<void>;
+  listNotifications(userId: string, limit?: number): Promise<NotificationRecord[]>;
+  markNotificationRead(id: string, userId: string, now: Date): Promise<NotificationRecord | null>;
+  markAllNotificationsRead(userId: string, now: Date): Promise<number>;
 }

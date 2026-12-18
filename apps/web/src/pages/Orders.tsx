@@ -29,7 +29,12 @@ export function Orders() {
                   <p className="mt-1 flex flex-wrap gap-1.5">{o.skills.map((s) => <span key={s} className="rounded-full bg-mist px-2 py-0.5 text-xs font-semibold capitalize text-ink-soft">{s}</span>)}</p>
                 </div>
                 <div className="flex items-center gap-5 sm:text-right">
-                  <div><p className="font-display text-2xl font-bold tabular-nums">{o.excessUnits}</p><p className="text-xs text-ink-faint">units overflow</p></div>
+                  <div>
+                    <p className="font-display text-2xl font-bold tabular-nums">{o.excessUnits}</p>
+                    <p className="text-xs text-ink-faint">
+                      {o.allocatedUnits > 0 ? `${o.allocatedUnits}/${o.excessUnits} allocated` : "extra units needed"}
+                    </p>
+                  </div>
                   <StatusBadge status={o.status} />
                 </div>
               </Link>

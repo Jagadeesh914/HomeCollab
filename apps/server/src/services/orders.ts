@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { OrderDto } from "@homecollab/shared";
 import { badRequest, conflict, notFound, unprocessable } from "../domain/errors";
 import { freeCapacity } from "../domain/candidates";
-import type { OrderRecord } from "../domain/types";
+import type { OrderRecord, RequestRecord } from "../domain/types";
 import type { Actor, ServiceDeps } from "./context";
-import { toOrderDto } from "./mappers";
+import { summarizeAllocations, toOrderDto } from "./mappers";
 import { normalizeSkillName } from "./profile";
 
 export interface CreateOrderInput {
@@ -70,12 +70,22 @@ export class OrderService {
       updatedAt: now,
     };
     await repo.createOrder(order);
-    return toOrderDto(order);
+    return toOrderDto(order, []);
   }
 
   async list(actor: Actor): Promise<OrderDto[]> {
-    const orders = await this.deps.repo.listOrdersByRequester(actor.entrepreneurId, 100);
-    return orders.map(toOrderDto);
+    const { repo } = this.deps;
+    const [orders, sent] = await Promise.all([
+      repo.listOrdersByRequester(actor.entrepreneurId, 100),
+      repo.listRequestsForEntrepreneur(actor.entrepreneurId, "requester"),
+    ]);
+    const byOrder = new Map<string, RequestRecord[]>();
+    for (const r of sent) {
+      const list = byOrder.get(r.orderId);
+      if (list) list.push(r);
+      else byOrder.set(r.orderId, [r]);
+    }
+    return orders.map((o) => toOrderDto(o, byOrder.get(o.id) ?? []));
   }
 
   async getOwned(actor: Actor, id: string): Promise<OrderRecord> {
@@ -86,27 +96,37 @@ export class OrderService {
   }
 
   async get(actor: Actor, id: string): Promise<OrderDto> {
-    return toOrderDto(await this.getOwned(actor, id));
+    const order = await this.getOwned(actor, id);
+    const requests = await this.deps.repo.listRequestsForOrder(order.id);
+    return toOrderDto(order, requests);
   }
 
   async cancel(actor: Actor, id: string): Promise<OrderDto> {
     const { repo, clock } = this.deps;
-    const order = await this.getOwned(actor, id);
-    if (order.status !== "open") {
-      throw conflict(
-        order.status === "matched"
-          ? "This order has an accepted collaboration. Cancel that collaboration first."
-          : `A ${order.status} order cannot be cancelled`,
-      );
-    }
     const now = clock();
+    let updatedOrder!: OrderRecord;
+    let requests: RequestRecord[] = [];
     await repo.transaction(async (tx) => {
-      await tx.updateOrderStatus(order.id, "cancelled", now);
-      const requests = await tx.listRequestsForOrder(order.id);
-      for (const r of requests) {
-        if (r.status === "pending") await tx.updateRequest(r.id, { status: "cancelled", cancelledBy: "requester", respondedAt: now, updatedAt: now });
+      const order = await tx.getOrder(id, { forUpdate: true });
+      if (!order || order.requesterId !== actor.entrepreneurId) throw notFound("Order not found");
+      requests = await tx.listRequestsForOrder(order.id);
+      const summary = summarizeAllocations(order.excessUnits, requests);
+      if (order.status !== "open" || summary.allocatedUnits > 0) {
+        throw conflict(
+          summary.allocatedUnits > 0 || order.status === "matched"
+            ? "This order has accepted allocations. Cancel those collaborations first."
+            : `A ${order.status} order cannot be cancelled`,
+        );
       }
+      await tx.updateOrderStatus(order.id, "cancelled", now);
+      for (const r of requests) {
+        if (r.status === "pending") {
+          const cancelled = await tx.updateRequest(r.id, { status: "cancelled", cancelledBy: "requester", respondedAt: now, updatedAt: now });
+          Object.assign(r, cancelled);
+        }
+      }
+      updatedOrder = { ...order, status: "cancelled", updatedAt: now };
     });
-    return toOrderDto({ ...order, status: "cancelled", updatedAt: now });
+    return toOrderDto(updatedOrder, requests);
   }
 }

@@ -1,0 +1,11 @@
+stateDiagram-v2
+  [*] --> pending: Requester sends request / split allocation
+  pending --> rejected: Partner declines (no capacity locked)
+  pending --> cancelled: Requester cancels / system auto-cancels when order filled
+  pending --> accepted: Partner accepts (committedUnits += qty; order -> matched if remaining=0)
+  accepted --> in_progress: Partner clicks Start work (sets startedAt)
+  accepted --> completed: Requester confirms delivery
+  in_progress --> completed: Requester confirms delivery (frees committedUnits)
+  accepted --> cancelled: Cancel or partner withdraws (1-star penalty if partner)
+  in_progress --> cancelled: Cancel or partner withdraws (frees committedUnits)
+  completed --> [*]: Bilateral 1-5 star ratings + order fulfilled once completedUnits >= excessUnits

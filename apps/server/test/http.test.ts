@@ -17,6 +17,7 @@ function makeApi(extraRoutes: Route[] = [], opts: { secureCookies?: boolean; aut
     allowedOrigins: [ORIGIN],
     secureCookies: opts.secureCookies ?? false,
     authAttemptsPerMinute: opts.authAttemptsPerMinute,
+    verifySession: (claims) => h.services.auth.verifySession(claims.sub, claims.sv),
     logError: () => {},
   });
   return { h, dispatch };
@@ -192,5 +193,140 @@ describe("HTTP layer", () => {
     assert.equal(a.unitsOutsourced, 60);
     const prof = (await lakshmi.call("GET", "/api/profile")).body.profile;
     assert.equal(prof.reliability.ratingCount, 1);
+  });
+
+  it("email verification, password reset session invalidation, and rate limiting over HTTP", async () => {
+    const { dispatch, h } = makeApi([], { authAttemptsPerMinute: 4 });
+    const b = new Browser(dispatch, "10.2.2.2");
+    const reg = await signup(b, "sec@test.example");
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.me.emailVerified, false);
+
+    // Verification token from dev outbox verifies email once and rejects reuse
+    const verifyMsg = h.outbox.find((m) => m.kind === "verification")!;
+    assert.ok(verifyMsg);
+    assert.equal((await b.call("POST", "/api/auth/verify-email", { token: verifyMsg.rawToken })).status, 200);
+    assert.equal((await b.call("GET", "/api/auth/me")).body.me.emailVerified, true);
+    assert.equal((await b.call("POST", "/api/auth/verify-email", { token: verifyMsg.rawToken })).status, 400);
+
+    // Forgot password returns identical 200 for unknown and known email
+    const fg1 = await b.call("POST", "/api/auth/forgot-password", { email: "nobody@test.example" });
+    const fg2 = await b.call("POST", "/api/auth/forgot-password", { email: "sec@test.example" });
+    assert.equal(fg1.status, 200);
+    assert.equal(fg1.body.message, fg2.body.message);
+
+    // Reset password invalidates existing session cookie
+    const resetMsg = h.outbox.find((m) => m.kind === "password_reset")!;
+    const oldCookie = b.cookie;
+    const resetRes = await new Browser(dispatch, "10.3.3.3").call("POST", "/api/auth/reset-password", {
+      token: resetMsg.rawToken,
+      password: "NewPassword123",
+    });
+    assert.equal(resetRes.status, 200);
+
+    // Replaying old session cookie is rejected because sessionVersion incremented
+    const replay = new Browser(dispatch, "10.3.3.3");
+    replay.cookie = oldCookie;
+    assert.equal((await replay.call("GET", "/api/auth/me")).status, 401);
+
+    // Rate limiting on forgot-password
+    const rlBrowser = new Browser(dispatch, "10.4.4.4");
+    for (let i = 0; i < 4; i++) assert.equal((await rlBrowser.call("POST", "/api/auth/forgot-password", { email: "x@test.example" })).status, 200);
+    assert.equal((await rlBrowser.call("POST", "/api/auth/forgot-password", { email: "x@test.example" })).status, 429);
+  });
+
+  it("multi-partner split-plan, allocations, and reassign endpoints over HTTP", async () => {
+    const { dispatch } = makeApi();
+    const req = new Browser(dispatch, "10.5.0.1");
+    const p1 = new Browser(dispatch, "10.5.0.2");
+    const p2 = new Browser(dispatch, "10.5.0.3");
+    const p3 = new Browser(dispatch, "10.5.0.4");
+
+    await signup(req, "req@test.example", { businessName: "Req", capacityUnits: 40 });
+    const p1Id = (await signup(p1, "p1@test.example", { businessName: "P1", capacityUnits: 50 })).body.me.entrepreneurId;
+    const p2Id = (await signup(p2, "p2@test.example", { businessName: "P2", capacityUnits: 50 })).body.me.entrepreneurId;
+    await signup(p3, "p3@test.example", { businessName: "P3", capacityUnits: 50 });
+
+    for (const p of [p1, p2, p3]) {
+      await p.call("PUT", "/api/profile/skills", { skills: SKILLS });
+      await p.call("PUT", "/api/profile/availability", { slots: [{ weekday: 1, startMinute: 480, endMinute: 1200 }] });
+    }
+
+    const order = (await req.call("POST", "/api/orders", {
+      title: "Split Cakes", demandUnits: 130, ownCapacityUnits: 40,
+      windowStart: WINDOW.start.toISOString(), windowEnd: WINDOW.end.toISOString(), preparationHours: 6, skills: SKILLS,
+    })).body.order; // excess 90
+
+    const split = await req.call("POST", `/api/orders/${order.id}/split-plan`);
+    assert.equal(split.status, 201);
+    assert.equal(split.body.plan.status, "FULL_ALLOCATION");
+    assert.equal(split.body.plan.allocations.length, 2);
+
+    const alloc = await req.call("POST", `/api/orders/${order.id}/allocations`, {
+      runId: split.body.plan.runId,
+      message: "Split please",
+      allocations: split.body.plan.allocations.map((a: { entrepreneurId: string; allocatedUnits: number }) => ({
+        partnerId: a.entrepreneurId,
+        quantityUnits: a.allocatedUnits,
+      })),
+    });
+    assert.equal(alloc.status, 201);
+    assert.equal(alloc.body.collaborations.length, 2);
+
+    const c1 = alloc.body.collaborations.find((c: { counterpart: { entrepreneurId: string } }) => c.counterpart.entrepreneurId === p1Id);
+    const c2 = alloc.body.collaborations.find((c: { counterpart: { entrepreneurId: string } }) => c.counterpart.entrepreneurId === p2Id);
+    if (c1) await p1.call("POST", `/api/collaborations/${c1.id}/accept`);
+    if (c2) await p2.call("POST", `/api/collaborations/${c2.id}/reject`);
+
+    // Reassign remaining units
+    const reassigned = await req.call("POST", `/api/orders/${order.id}/reassign`, { message: "Backup needed" });
+    assert.equal(reassigned.status, 201);
+    assert.equal(reassigned.body.created.length, 1);
+  });
+
+  it("delivers user-scoped notifications, supports marking read, and handles POST /api/collaborations/:id/start", async () => {
+    const { dispatch } = makeApi();
+    const req = new Browser(dispatch, "10.6.0.1");
+    const p1 = new Browser(dispatch, "10.6.0.2");
+    const outsider = new Browser(dispatch, "10.6.0.3");
+
+    await signup(req, "notif-req@test.example", { businessName: "NReq", capacityUnits: 30 });
+    const p1Id = (await signup(p1, "notif-p1@test.example", { businessName: "NP1", capacityUnits: 80 })).body.me.entrepreneurId;
+    await signup(outsider, "notif-other@test.example", { businessName: "Other", capacityUnits: 80 });
+    await p1.call("PUT", "/api/profile/skills", { skills: SKILLS });
+    await p1.call("PUT", "/api/profile/availability", { slots: [{ weekday: 1, startMinute: 480, endMinute: 1200 }] });
+
+    const order = (await req.call("POST", "/api/orders", {
+      title: "Notify Order", demandUnits: 80, ownCapacityUnits: 30,
+      windowStart: WINDOW.start.toISOString(), windowEnd: WINDOW.end.toISOString(), preparationHours: 6, skills: SKILLS,
+    })).body.order;
+    const run = (await req.call("POST", `/api/orders/${order.id}/recommendations`)).body.run;
+    const collab = (await req.call("POST", `/api/orders/${order.id}/requests`, {
+      partnerId: p1Id, runId: run.runId, message: "Please help",
+    })).body.collaboration;
+
+    const p1Notifs = await p1.call("GET", "/api/notifications");
+    assert.equal(p1Notifs.status, 200);
+    assert.equal(p1Notifs.body.unreadCount, 1);
+    assert.equal(p1Notifs.body.notifications[0].type, "incoming_request");
+    const notifId = p1Notifs.body.notifications[0].id as string;
+
+    // Outsider cannot read/mark someone else's notification
+    assert.equal((await outsider.call("POST", `/api/notifications/${notifId}/read`)).status, 404);
+
+    // Partner marks read, accepts, and starts work
+    assert.equal((await p1.call("POST", `/api/notifications/${notifId}/read`)).status, 200);
+    assert.equal((await p1.call("GET", "/api/notifications")).body.unreadCount, 0);
+
+    await p1.call("POST", `/api/collaborations/${collab.id}/accept`);
+    const started = await p1.call("POST", `/api/collaborations/${collab.id}/start`);
+    assert.equal(started.status, 200);
+    assert.equal(started.body.collaboration.status, "in_progress");
+
+    const reqNotifs = await req.call("GET", "/api/notifications");
+    assert.ok(reqNotifs.body.unreadCount >= 2);
+    assert.ok(reqNotifs.body.notifications.some((n: { type: string }) => n.type === "work_started"));
+    assert.equal((await req.call("POST", "/api/notifications/read-all")).status, 200);
+    assert.equal((await req.call("GET", "/api/notifications")).body.unreadCount, 0);
   });
 });

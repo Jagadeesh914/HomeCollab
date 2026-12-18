@@ -89,4 +89,77 @@ describe("AuthService", () => {
     const user = await h.repo.findUserByEmail("a@example.test");
     assert.ok(user && !user.passwordHash.includes("Password123"));
   });
+
+  it("verifies email with hashed one-time token, rejects invalid/expired/reused tokens, and supports resend", async () => {
+    const h = createHarness();
+    const { me } = await h.services.auth.register({ ...base, email: "verify@example.test" });
+    assert.equal(me.emailVerified, false);
+    assert.equal(h.outbox.length, 1);
+    const firstMsg = h.outbox[0]!;
+    assert.equal(firstMsg.kind, "verification");
+
+    // Raw token must never be stored in authTokens
+    const user = await h.repo.findUserByEmail("verify@example.test");
+    assert.ok(user && user.emailVerifiedAt === null);
+
+    // Invalid token fails
+    await assert.rejects(() => h.services.auth.verifyEmail("nonexistent-token-12345"), (e: unknown) => e instanceof AppError && e.status === 400);
+
+    // Expired token fails (advance clock by 25h)
+    const start = h.now();
+    h.setNow(new Date(start.getTime() + 25 * 3_600_000));
+    await assert.rejects(() => h.services.auth.verifyEmail(firstMsg.rawToken), (e: unknown) => e instanceof AppError && e.status === 400);
+
+    // Resend produces fresh token and returns generic non-enumerating message for unknown emails too
+    const unknownRes = await h.services.auth.resendVerification({ email: "nobody@example.test" });
+    const knownRes = await h.services.auth.resendVerification({ email: "verify@example.test" });
+    assert.equal(unknownRes.message, knownRes.message);
+    assert.equal(h.outbox.length, 2);
+
+    const freshToken = h.outbox[1]!.rawToken;
+    const verified = await h.services.auth.verifyEmail(freshToken);
+    assert.equal(verified.verified, true);
+    assert.equal((await h.services.auth.me(me.userId, me.entrepreneurId)).emailVerified, true);
+
+    // Reuse of consumed token fails
+    await assert.rejects(() => h.services.auth.verifyEmail(freshToken), (e: unknown) => e instanceof AppError && e.status === 400);
+  });
+
+  it("resets password with hashed one-time token, invalidates old sessions, and rejects invalid/expired/reused tokens", async () => {
+    const h = createHarness();
+    const { me, token: oldJwt } = await h.services.auth.register({ ...base, email: "reset@example.test" });
+    const oldClaims = verifyToken(oldJwt, "test-secret-test-secret-test-secret-123", h.now().getTime())!;
+    assert.equal(await h.services.auth.verifySession(oldClaims.sub, oldClaims.sv), true);
+
+    // Forgot password returns identical message for known and unknown emails
+    const rUnknown = await h.services.auth.forgotPassword("unknown@example.test");
+    const rKnown = await h.services.auth.forgotPassword("reset@example.test");
+    assert.equal(rUnknown.message, rKnown.message);
+    const resetMsg = h.outbox.find((m) => m.kind === "password_reset")!;
+    assert.ok(resetMsg);
+
+    // Invalid token fails
+    await assert.rejects(() => h.services.auth.resetPassword("bad-token-12345", "NewPassword123"), (e: unknown) => e instanceof AppError && e.status === 400);
+
+    // Expired token fails after 31 minutes
+    const t0 = h.now();
+    h.setNow(new Date(t0.getTime() + 31 * 60_000));
+    await assert.rejects(() => h.services.auth.resetPassword(resetMsg.rawToken, "NewPassword123"), (e: unknown) => e instanceof AppError && e.status === 400);
+
+    // Request fresh reset token, then reset password
+    await h.services.auth.forgotPassword("reset@example.test");
+    const freshReset = h.outbox[h.outbox.length - 1]!.rawToken;
+    await h.services.auth.resetPassword(freshReset, "NewPassword123");
+
+    // Reuse fails
+    await assert.rejects(() => h.services.auth.resetPassword(freshReset, "AnotherPass123"), (e: unknown) => e instanceof AppError && e.status === 400);
+
+    // Old password fails, new password works, old sessionVersion is invalidated
+    await assert.rejects(() => h.services.auth.login("reset@example.test", "Password123"), (e: unknown) => e instanceof AppError && e.status === 401);
+    assert.equal(await h.services.auth.verifySession(oldClaims.sub, oldClaims.sv), false);
+    const logged = await h.services.auth.login("reset@example.test", "NewPassword123");
+    assert.equal(logged.me.userId, me.userId);
+    const newClaims = verifyToken(logged.token, "test-secret-test-secret-test-secret-123", h.now().getTime())!;
+    assert.equal(await h.services.auth.verifySession(newClaims.sub, newClaims.sv), true);
+  });
 });

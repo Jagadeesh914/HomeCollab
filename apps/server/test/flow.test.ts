@@ -1,7 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { AppError } from "../src/domain/errors";
-import { createHarness, makeUser, orderInput, WINDOW, NOW, GUNTUR } from "./harness";
+import { createHarness, makeUser, orderInput, WINDOW, NOW, GUNTUR, SKILLS } from "./harness";
 
 const status = (code: number) => (e: unknown) => e instanceof AppError && e.status === code;
 const code = (c: string) => (e: unknown) => e instanceof AppError && e.code === c;
@@ -338,5 +339,204 @@ describe("analytics (paper Eqs. 14-16 from real records)", () => {
     const partnerSide = await h.services.analytics.summary(p2);
     assert.equal(partnerSide.requestsReceived.completed, 1);
     assert.equal(partnerSide.unitsFulfilledAsPartner, 60);
+  });
+});
+
+describe("multi-partner order splitting, reassignment, and concurrency", () => {
+  it("splits an order across multiple partners, prevents early fulfillment, and completes only when all units finish", async () => {
+    const h = createHarness();
+    const req = await makeUser(h, "Meera", { capacity: 40 });
+    const p1 = await makeUser(h, "P1", { capacity: 60, lat: GUNTUR.lat + km(1) });
+    const p2 = await makeUser(h, "P2", { capacity: 50, lat: GUNTUR.lat + km(2) });
+    const p3 = await makeUser(h, "P3", { capacity: 40, lat: GUNTUR.lat + km(3) });
+
+    // excess = 120 (160 - 40)
+    const order = await h.services.orders.create(req, orderInput({ demandUnits: 160, ownCapacityUnits: 40 }));
+    const plan = await h.services.recommendations.planSplit(req, order.id);
+    assert.equal(plan.status, "FULL_ALLOCATION");
+    assert.equal(plan.allocatedUnits, 120);
+    assert.equal(plan.remainingUnits, 0);
+    assert.equal(plan.allocations.length, 3); // 60 + 50 + 10
+
+    const created = await h.services.collaborations.allocateSplit(req, order.id, {
+      runId: plan.runId,
+      message: "Split wedding cake batch",
+      allocations: plan.allocations.map((a) => ({ partnerId: a.entrepreneurId, quantityUnits: a.allocatedUnits })),
+    });
+    assert.equal(created.length, 3);
+
+    // Prevent duplicate allocation to the same partner for the same order
+    await assert.rejects(
+      () => h.services.collaborations.sendRequest(req, order.id, { partnerId: p1.entrepreneurId, runId: plan.runId, message: "", quantityUnits: 10 }),
+      status(409),
+    );
+
+    // P1 and P2 accept (60 + 50 = 110 allocated; 10 remaining -> order stays open)
+    const c1 = created.find((c) => c.counterpart.entrepreneurId === p1.entrepreneurId)!;
+    const c2 = created.find((c) => c.counterpart.entrepreneurId === p2.entrepreneurId)!;
+    const c3 = created.find((c) => c.counterpart.entrepreneurId === p3.entrepreneurId)!;
+    await h.services.collaborations.accept(p1, c1.id);
+    await h.services.collaborations.accept(p2, c2.id);
+
+    let oState = await h.services.orders.get(req, order.id);
+    assert.equal(oState.allocatedUnits, 110);
+    assert.equal(oState.remainingUnits, 10);
+    assert.equal(oState.status, "open");
+
+    // Completing P1 does NOT mark the order fulfilled while P2 and remaining 10 units exist
+    await h.services.collaborations.complete(req, c1.id);
+    oState = await h.services.orders.get(req, order.id);
+    assert.equal(oState.completedUnits, 60);
+    assert.equal(oState.status, "open");
+
+    // P3 accepts the remaining 10 -> order becomes matched (120/120 allocated)
+    await h.services.collaborations.accept(p3, c3.id);
+    oState = await h.services.orders.get(req, order.id);
+    assert.equal(oState.allocatedUnits, 120);
+    assert.equal(oState.remainingUnits, 0);
+    assert.equal(oState.status, "matched");
+
+    // Completing P2 (60 + 50 = 110 < 120) still keeps order matched
+    await h.services.collaborations.complete(req, c2.id);
+    assert.equal((await h.services.orders.get(req, order.id)).status, "matched");
+
+    // Completing P3 (120/120) fulfills the order and releases P3 capacity
+    await h.services.collaborations.complete(req, c3.id);
+    oState = await h.services.orders.get(req, order.id);
+    assert.equal(oState.completedUnits, 120);
+    assert.equal(oState.status, "fulfilled");
+    assert.equal((await h.services.profile.get(p3)).committedUnits, 0);
+  });
+
+  it("handles rejection and reassigns only remaining units while preserving rejection history", async () => {
+    const h = createHarness();
+    const req = await makeUser(h, "Meera", { capacity: 40 });
+    const p1 = await makeUser(h, "P1", { capacity: 60, lat: GUNTUR.lat + km(1) });
+    const p2 = await makeUser(h, "P2", { capacity: 50, lat: GUNTUR.lat + km(2) });
+    const p3 = await makeUser(h, "Backup", { capacity: 45, lat: GUNTUR.lat + km(8) });
+
+    const order = await h.services.orders.create(req, orderInput({ demandUnits: 140, ownCapacityUnits: 40 })); // excess 100
+    const plan = await h.services.recommendations.planSplit(req, order.id);
+    const sent = await h.services.collaborations.allocateSplit(req, order.id, {
+      runId: plan.runId,
+      message: "",
+      allocations: plan.allocations.map((a) => ({ partnerId: a.entrepreneurId, quantityUnits: a.allocatedUnits })),
+    });
+    const c1 = sent.find((c) => c.counterpart.entrepreneurId === p1.entrepreneurId)!;
+    const c2 = sent.find((c) => c.counterpart.entrepreneurId === p2.entrepreneurId)!;
+    await h.services.collaborations.accept(p1, c1.id);
+    await h.services.collaborations.reject(p2, c2.id); // 40 units rejected!
+
+    // Reassign remaining 40 units -> excludes P1 (accepted) and P2 (rejected), assigns 40 to Backup (P3)
+    const { plan: rePlan, created } = await h.services.collaborations.reassignRemaining(req, order.id, h.services.recommendations, "Reassigned");
+    assert.equal(rePlan.targetUnits, 40);
+    assert.equal(rePlan.status, "FULL_ALLOCATION");
+    assert.equal(created.length, 1);
+    assert.equal(created[0]!.counterpart.entrepreneurId, p3.entrepreneurId);
+    assert.equal(created[0]!.quantityUnits, 40);
+
+    // Rejected history is preserved on the order
+    const allForOrder = await h.services.collaborations.listForOrder(req, order.id);
+    assert.equal(allForOrder.length, 3);
+    assert.ok(allForOrder.some((c) => c.counterpart.entrepreneurId === p2.entrepreneurId && c.status === "rejected"));
+  });
+
+  it("prevents concurrent accepts from over-allocating an order or overbooking partner capacity", async () => {
+    const h = createHarness();
+    const req = await makeUser(h, "Meera", { capacity: 40 });
+    const p1 = await makeUser(h, "P1", { capacity: 80, lat: GUNTUR.lat + km(1) });
+    const p2 = await makeUser(h, "P2", { capacity: 80, lat: GUNTUR.lat + km(2) });
+
+    // Order excess = 60, both get pending requests for 60 -> concurrent accept must let only one succeed
+    const order = await h.services.orders.create(req, orderInput({ demandUnits: 100, ownCapacityUnits: 40 }));
+    const run = await h.services.recommendations.run(req, order.id);
+    const c1 = await h.services.collaborations.sendRequest(req, order.id, { partnerId: p1.entrepreneurId, runId: run.runId, message: "" });
+    const c2 = await h.services.collaborations.sendRequest(req, order.id, { partnerId: p2.entrepreneurId, runId: run.runId, message: "" });
+
+    const results = await Promise.allSettled([
+      h.services.collaborations.accept(p1, c1.id),
+      h.services.collaborations.accept(p2, c2.id),
+    ]);
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal(results.filter((r) => r.status === "rejected").length, 1);
+    const finalOrder = await h.services.orders.get(req, order.id);
+    assert.equal(finalOrder.allocatedUnits, 60);
+    assert.equal(finalOrder.remainingUnits, 0);
+
+    // Concurrent accepts by the SAME partner across two different orders must not exceed capacityUnits
+    const req2 = await makeUser(h, "Requester2", { capacity: 20 });
+    const partner = await makeUser(h, "SharedPartner", { capacity: 70, lat: GUNTUR.lat + km(1) });
+    const oa = await h.services.orders.create(req2, orderInput({ title: "Order A", demandUnits: 70, ownCapacityUnits: 20 })); // 50 excess
+    const ob = await h.services.orders.create(req2, orderInput({ title: "Order B", demandUnits: 70, ownCapacityUnits: 20 })); // 50 excess
+    const ra = await h.services.recommendations.run(req2, oa.id);
+    const rb = await h.services.recommendations.run(req2, ob.id);
+    const ca = await h.services.collaborations.sendRequest(req2, oa.id, { partnerId: partner.entrepreneurId, runId: ra.runId, message: "" });
+    const cb = await h.services.collaborations.sendRequest(req2, ob.id, { partnerId: partner.entrepreneurId, runId: rb.runId, message: "" });
+
+    const capResults = await Promise.allSettled([
+      h.services.collaborations.accept(partner, ca.id),
+      h.services.collaborations.accept(partner, cb.id),
+    ]);
+    assert.equal(capResults.filter((r) => r.status === "fulfilled").length, 1);
+    assert.equal(capResults.filter((r) => r.status === "rejected").length, 1);
+    assert.equal((await h.services.profile.get(partner)).committedUnits, 50);
+  });
+
+  it("supports accepted -> in_progress -> completed, enriched recommendations, completionRate, and synthetic demo isolation", async () => {
+    const h = createHarness();
+    const req = await makeUser(h, "RealRequester", { capacity: 40 });
+    const realPartner = await makeUser(h, "RealPartner", { capacity: 90, lat: GUNTUR.lat + km(1) });
+    // Create a synthetic partner right next to the requester; real users must NOT see synthetic partners.
+    const synUserId = randomUUID();
+    const synEntId = randomUUID();
+    await h.repo.createUserWithProfile(
+      { id: synUserId, email: "syn@demo.test", passwordHash: "scrypt$x", emailVerifiedAt: NOW, sessionVersion: 1, createdAt: NOW },
+      {
+        id: synEntId, userId: synUserId, businessName: "Synthetic Partner", ownerName: "Syn", bio: "", city: "Guntur",
+        lat: GUNTUR.lat + km(0.2), lng: GUNTUR.lng, utcOffsetMinutes: 330, capacityUnits: 120, committedUnits: 0,
+        openToCollab: true, declaredExperienceOrders: 0, isSynthetic: true, createdAt: NOW, updatedAt: NOW,
+      },
+    );
+    const synActor = { userId: synUserId, entrepreneurId: synEntId };
+    await h.services.profile.setSkills(synActor, SKILLS);
+    await h.services.profile.setAvailability(synActor, [{ weekday: 1, startMinute: 480, endMinute: 1200 }]);
+
+    const order = await h.services.orders.create(req, orderInput({ demandUnits: 100, ownCapacityUnits: 40 }));
+    const run = await h.services.recommendations.run(req, order.id);
+    assert.equal(run.recommendations.length, 1);
+    const rec = run.recommendations[0]!;
+    assert.equal(rec.entrepreneurId, realPartner.entrepreneurId);
+    assert.equal(rec.availableCapacity, 90);
+    assert.deepEqual(rec.matchedSkills, ["cake baking", "decoration", "eggless baking"]);
+    assert.deepEqual(rec.missingSkills, []);
+    assert.equal(rec.completedCollaborations, 0);
+
+    const c = await h.services.collaborations.sendRequest(req, order.id, {
+      partnerId: realPartner.entrepreneurId,
+      runId: run.runId,
+      message: "Start when ready",
+    });
+    assert.equal(c.orderCreatorName, "RealRequester Kitchen");
+    assert.equal(c.orderExcessUnits, 60);
+
+    // Only partner can start accepted work
+    await assert.rejects(() => h.services.collaborations.start(realPartner, c.id), status(409));
+    await h.services.collaborations.accept(realPartner, c.id);
+    await assert.rejects(() => h.services.collaborations.start(req, c.id), status(403));
+
+    const started = await h.services.collaborations.start(realPartner, c.id);
+    assert.equal(started.status, "in_progress");
+    assert.ok(started.startedAt);
+    assert.ok(started.acceptedAt);
+    assert.ok(started.allowedActions.includes("cancel"));
+
+    const midAnalytics = await h.services.analytics.summary(req);
+    assert.equal(midAnalytics.requestsSent.inProgress, 1);
+    assert.equal(midAnalytics.completionRate, 0);
+
+    const completed = await h.services.collaborations.complete(req, c.id);
+    assert.equal(completed.status, "completed");
+    const finalAnalytics = await h.services.analytics.summary(req);
+    assert.equal(finalAnalytics.completionRate, 100);
   });
 });

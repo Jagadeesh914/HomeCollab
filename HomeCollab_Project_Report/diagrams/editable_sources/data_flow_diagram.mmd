@@ -1,0 +1,13 @@
+flowchart LR
+  O["1. Order Demand D & Own Capacity C"] --> E["2. Excess Detection E = max(0, D - C)"]
+  E -->|"E = 0"| NR["Status: COLLABORATION_NOT_REQUIRED"]
+  E -->|"E > 0"| Cand["3. Candidate Pool P (BBox + openToCollab + isSynthetic match)"]
+  Cand --> Feas["4. Mandatory Feasibility Filter F_i (7 Checks)"]
+  Feas -->|"F = empty"| NF["Status: NO_SUITABLE_COLLABORATOR + Rejection Reasons"]
+  Feas -->|"F non-empty"| Norm["5. Factor Normalization S_skill..S_exp in [0,1]"]
+  Norm --> Score["6. Weighted Sum M_i (30/25/15/15/10/5%) + FNV-1a Tie-Break"]
+  Score --> Mode{"Single or Split?"}
+  Mode -->|"Single"| Ex1["7a. Ranked List + Contributions C_k,i + Flags"]
+  Mode -->|"Split"| Ex2["7b. Greedy Split Plan + Shortfall Reason"]
+  Ex1 --> DB[("recommendation_runs JSONB Snapshot")]
+  Ex2 --> DB

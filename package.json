@@ -20,6 +20,7 @@
     "db:reset": "npm run db:reset -w @homecollab/server",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "evaluate": "tsx packages/matching-engine/src/evalCli.ts",
     "e2e": "tsx --test e2e/journey.e2e.ts"
   },
   "devDependencies": {

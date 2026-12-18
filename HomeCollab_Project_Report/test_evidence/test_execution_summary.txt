@@ -1,0 +1,23 @@
+HOMECOLLAB TEST EXECUTION SUMMARY
+=================================
+
+1. NEWLY EXECUTED IN CURRENT ENVIRONMENT
+----------------------------------------
+- TypeScript Check (`npm run typecheck`): PASSED across 4/4 workspaces (@homecollab/matching-engine, @homecollab/shared, @homecollab/server, @homecollab/web).
+- Matching Engine (`npm test -w @homecollab/matching-engine`): 64/64 PASSED, 0 failed across 11 suites.
+- Server Tests (`npm test -w @homecollab/server`, TEST_DATABASE_URL unset): 89/89 PASSED, 0 failed across 19 suites (including 4 migration-runner tests in test/migrate.test.ts); 1 suite (DrizzleRepo PostgreSQL contract, 12 tests) skipped cleanly because TEST_DATABASE_URL is not configured in this shell.
+- Benchmark Evaluation (`npm run evaluate`): 20 curated synthetic scenarios evaluated deterministically:
+  * proposed:        Top-1 20/20 (100.0%) | Top-3 20/20 (100.0%)
+  * skill-only:      Top-1 18/20 (90.0%)  | Top-3 20/20 (100.0%)
+  * nearest:         Top-1 17/20 (85.0%)  | Top-3 20/20 (100.0%)
+  * random-eligible: Top-1 11/20 (55.0%)  | Top-3 20/20 (100.0%)
+- Browser E2E (`BASE_URL=http://localhost:4001 npm run e2e` against fresh `PORT=4001 npm run start:memory`): 5/5 PASSED, 0 failed across Playwright Chromium.
+- Production Security Audit (`npm audit --omit=dev`): 0 vulnerabilities.
+- Full Security Audit (`npm audit`): 4 moderate dev-only vulnerabilities (drizzle-kit -> @esbuild-kit/esm-loader -> @esbuild-kit/core-utils -> esbuild <=0.24.2).
+
+2. PREVIOUSLY RECORDED / EXTERNAL-ENVIRONMENT RESULTS (NOT RE-EXECUTED HERE)
+---------------------------------------------------------------------------
+- PostgreSQL Integration (`TEST_DATABASE_URL=... npm test -w @homecollab/server`): 101/101 PASSED in a previous verified run with PostgreSQL configured (89 core server/migration tests + 12 DrizzleRepo contract tests) after splitting migration 0002 (no-transaction enum addition) and 0003.
+- Historical Server Baseline (prior workspace state noted in instructions): 124/124 passed prior to Phase 4 expansions.
+- Frontend Production Build (`npm run build`): Verified clean (`vite build`, 49 modules into apps/web/dist) prior to documentation/migration edits and left untouched (no rebuild rule).
+- Research Paper Prototype Table 5: 82% Top-1 / 90% Top-3 (historical prototype baseline; NOT reproduced).

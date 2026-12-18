@@ -7,7 +7,7 @@ import { Analytics } from "./pages/Analytics";
 import { Collaborations } from "./pages/Collaborations";
 import { Dashboard } from "./pages/Dashboard";
 import { Landing } from "./pages/Landing";
-import { Login, Register } from "./pages/AuthPages";
+import { ForgotPassword, Login, Register, ResetPassword, VerifyEmail } from "./pages/AuthPages";
 import { NewOrder } from "./pages/NewOrder";
 import { NotFound } from "./pages/NotFound";
 import { OrderDetail } from "./pages/OrderDetail";
@@ -31,6 +31,9 @@ const routes: RouteDef[] = [
   { path: "/", render: () => <Landing /> },
   { path: "/login", render: () => <GuestOnly><Login /></GuestOnly> },
   { path: "/register", render: () => <GuestOnly><Register /></GuestOnly> },
+  { path: "/forgot-password", render: () => <GuestOnly><ForgotPassword /></GuestOnly> },
+  { path: "/reset-password", render: () => <ResetPassword /> },
+  { path: "/verify-email", render: () => <VerifyEmail /> },
   { path: "/app", render: () => <Protected><Dashboard /></Protected> },
   { path: "/app/orders", render: () => <Protected><Orders /></Protected> },
   { path: "/app/orders/new", render: () => <Protected><NewOrder /></Protected> },

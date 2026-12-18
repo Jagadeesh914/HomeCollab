@@ -1,22 +1,25 @@
 /**
- * PostgreSQL implementation of the Repo port, using Drizzle ORM.
- * NOTE: written against the Drizzle 0.36 API; it has not been executed in the environment where
- * it was authored (no PostgreSQL available there). Run the contract tests against a real database:
+ * PostgreSQL implementation of the Repo port, using Drizzle ORM 0.45.
+ * Run the contract tests against a real database:
  *   TEST_DATABASE_URL=postgres://... npm test -w @homecollab/server
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gte, inArray, isNotNull, like, lte, ne, sql } from "drizzle-orm";
-import type { OrderStatus } from "@homecollab/shared";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, like, lte, ne, sql } from "drizzle-orm";
+import type { NotificationType, OrderStatus } from "@homecollab/shared";
 import {
   UniqueViolationError,
   type EntrepreneurPatch,
   type Repo,
   type RequestPatch,
+  type UserPatch,
 } from "../domain/repo";
 import type {
+  AuthTokenPurpose,
+  AuthTokenRecord,
   BoundingBox,
   CandidateBundle,
   EntrepreneurRecord,
+  NotificationRecord,
   OrderRecord,
   RatingRecord,
   ReliabilityAggregate,
@@ -27,10 +30,12 @@ import type {
 } from "../domain/types";
 import type { Db } from "./client";
 import {
+  authTokens,
   availabilitySlots,
   collaborationRequests,
   entrepreneurSkills,
   entrepreneurs,
+  notifications,
   orderSkills,
   orders,
   ratings,
@@ -72,6 +77,35 @@ export class DrizzleRepo implements Repo {
     const [row] = await this.db.select().from(users).where(eq(users.id, id)).limit(1);
     return row ?? null;
   }
+  async updateUser(id: string, patch: UserPatch): Promise<UserRecord> {
+    const [row] = await this.db.update(users).set(patch).where(eq(users.id, id)).returning();
+    if (!row) throw new Error(`user not found: ${id}`);
+    return row;
+  }
+  async createAuthToken(token: AuthTokenRecord): Promise<void> {
+    await this.db.insert(authTokens).values(token);
+  }
+  async invalidateUnusedAuthTokens(userId: string, purpose: AuthTokenPurpose, now: Date): Promise<void> {
+    await this.db
+      .update(authTokens)
+      .set({ usedAt: now })
+      .where(and(eq(authTokens.userId, userId), eq(authTokens.purpose, purpose), isNull(authTokens.usedAt)));
+  }
+  async consumeAuthToken(tokenHash: string, purpose: AuthTokenPurpose, now: Date): Promise<AuthTokenRecord | null> {
+    const [row] = await this.db
+      .update(authTokens)
+      .set({ usedAt: now })
+      .where(
+        and(
+          eq(authTokens.tokenHash, tokenHash),
+          eq(authTokens.purpose, purpose),
+          isNull(authTokens.usedAt),
+          gt(authTokens.expiresAt, now),
+        ),
+      )
+      .returning();
+    return row ?? null;
+  }
   async getEntrepreneur(id: string, opts?: { forUpdate?: boolean }): Promise<EntrepreneurRecord | null> {
     const q = this.db.select().from(entrepreneurs).where(eq(entrepreneurs.id, id)).limit(1);
     const [row] = opts?.forUpdate ? await q.for("update") : await q;
@@ -90,13 +124,14 @@ export class DrizzleRepo implements Repo {
     if (!row) throw new Error(`entrepreneur not found: ${id}`);
     return row;
   }
-  async listCandidateBundles({ excludeId, bbox }: { excludeId: string; bbox: BoundingBox }): Promise<CandidateBundle[]> {
+  async listCandidateBundles({ excludeId, bbox, isSynthetic }: { excludeId: string; bbox: BoundingBox; isSynthetic?: boolean }): Promise<CandidateBundle[]> {
     const rows = await this.db
       .select()
       .from(entrepreneurs)
       .where(
         and(
           eq(entrepreneurs.openToCollab, true),
+          isSynthetic !== undefined ? eq(entrepreneurs.isSynthetic, isSynthetic) : undefined,
           excludeId ? ne(entrepreneurs.id, excludeId) : undefined,
           gte(entrepreneurs.lat, bbox.minLat),
           lte(entrepreneurs.lat, bbox.maxLat),
@@ -183,8 +218,9 @@ export class DrizzleRepo implements Repo {
       .where(inArray(orderSkills.orderId, rows.map((r) => r.id)));
     return rows.map((r) => ({ ...r, skills: skillRows.filter((s) => s.orderId === r.id).map((s) => s.name).sort() }));
   }
-  async getOrder(id: string): Promise<OrderRecord | null> {
-    const rows = await this.db.select().from(orders).where(eq(orders.id, id)).limit(1);
+  async getOrder(id: string, opts?: { forUpdate?: boolean }): Promise<OrderRecord | null> {
+    const q = this.db.select().from(orders).where(eq(orders.id, id)).limit(1);
+    const rows = opts?.forUpdate ? await q.for("update") : await q;
     return (await this.withSkills(rows))[0] ?? null;
   }
   async getOrdersByIds(ids: string[]): Promise<OrderRecord[]> {
@@ -226,7 +262,6 @@ export class DrizzleRepo implements Repo {
       await this.db.insert(collaborationRequests).values(r);
     } catch (err) {
       if (uniqueConstraint(err) === "uniq_active_request_per_partner") throw new UniqueViolationError("active_request");
-      if (uniqueConstraint(err) === "uniq_one_accepted_per_order") throw new UniqueViolationError("order_accepted");
       throw err;
     }
   }
@@ -245,7 +280,7 @@ export class DrizzleRepo implements Repo {
     const [row] = await this.db
       .select()
       .from(collaborationRequests)
-      .where(and(eq(collaborationRequests.orderId, orderId), eq(collaborationRequests.partnerId, partnerId), inArray(collaborationRequests.status, ["pending", "accepted"])))
+      .where(and(eq(collaborationRequests.orderId, orderId), eq(collaborationRequests.partnerId, partnerId), inArray(collaborationRequests.status, ["pending", "accepted", "in_progress", "completed"])))
       .limit(1);
     return row ?? null;
   }
@@ -256,7 +291,6 @@ export class DrizzleRepo implements Repo {
       return row;
     } catch (err) {
       const c = uniqueConstraint(err);
-      if (c === "uniq_one_accepted_per_order") throw new UniqueViolationError("order_accepted");
       if (c === "uniq_active_request_per_partner") throw new UniqueViolationError("active_request");
       throw err;
     }
@@ -323,5 +357,38 @@ export class DrizzleRepo implements Repo {
       for (const r of rows) out.set(r.id, (out.get(r.id) ?? 0) + Number(r.count));
     }
     return out;
+  }
+
+  // ----- notifications -----
+  async createNotification(n: NotificationRecord): Promise<void> {
+    await this.db
+      .insert(notifications)
+      .values(n)
+      .onConflictDoNothing();
+  }
+  async listNotifications(userId: string, limit = 50): Promise<NotificationRecord[]> {
+    const rows = await this.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt))
+      .limit(limit);
+    return rows.map((r) => ({ ...r, type: r.type as NotificationType }));
+  }
+  async markNotificationRead(id: string, userId: string, now: Date): Promise<NotificationRecord | null> {
+    const [row] = await this.db
+      .update(notifications)
+      .set({ readAt: sql`coalesce(${notifications.readAt}, ${now})` })
+      .where(and(eq(notifications.id, id), eq(notifications.userId, userId)))
+      .returning();
+    return row ? { ...row, type: row.type as NotificationType } : null;
+  }
+  async markAllNotificationsRead(userId: string, now: Date): Promise<number> {
+    const rows = await this.db
+      .update(notifications)
+      .set({ readAt: now })
+      .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)))
+      .returning({ id: notifications.id });
+    return rows.length;
   }
 }

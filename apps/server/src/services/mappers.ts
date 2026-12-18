@@ -12,12 +12,34 @@ import type {
   FeasibilityReason,
 } from "@homecollab/shared";
 import { reliabilityOf } from "../domain/candidates";
-import type { OrderRecord, RatingRecord, ReliabilityAggregate, RunRecord } from "../domain/types";
+import type { OrderRecord, RatingRecord, ReliabilityAggregate, RequestRecord, RunRecord } from "../domain/types";
 
 export const iso = (d: Date) => d.toISOString();
 export const round1 = (n: number) => Math.round(n * 10) / 10;
 
-export function toOrderDto(o: OrderRecord): OrderDto {
+export function summarizeAllocations(excessUnits: number, requests: readonly RequestRecord[]) {
+  let allocatedUnits = 0;
+  let pendingUnits = 0;
+  let completedUnits = 0;
+  for (const r of requests) {
+    if (r.status === "accepted" || r.status === "in_progress") allocatedUnits += r.quantityUnits;
+    else if (r.status === "completed") {
+      allocatedUnits += r.quantityUnits;
+      completedUnits += r.quantityUnits;
+    } else if (r.status === "pending") {
+      pendingUnits += r.quantityUnits;
+    }
+  }
+  return {
+    allocatedUnits,
+    pendingUnits,
+    completedUnits,
+    remainingUnits: Math.max(0, excessUnits - allocatedUnits),
+  };
+}
+
+export function toOrderDto(o: OrderRecord, requests: readonly RequestRecord[] = []): OrderDto {
+  const s = summarizeAllocations(o.excessUnits, requests);
   return {
     id: o.id,
     title: o.title,
@@ -25,6 +47,10 @@ export function toOrderDto(o: OrderRecord): OrderDto {
     demandUnits: o.demandUnits,
     ownCapacityUnits: o.ownCapacityUnits,
     excessUnits: o.excessUnits,
+    allocatedUnits: s.allocatedUnits,
+    pendingUnits: s.pendingUnits,
+    completedUnits: s.completedUnits,
+    remainingUnits: s.remainingUnits,
     windowStart: iso(o.windowStart),
     windowEnd: iso(o.windowEnd),
     preparationHours: o.preparationHours,
@@ -64,6 +90,11 @@ export function toRunDto(run: RunRecord, requestStatusByPartner: Map<string, Req
     overlapHours: r.overlapHours,
     ratingCount: r.ratingCount,
     reliabilityScore: r.reliabilityScore,
+    availableCapacity: r.availableCapacity,
+    matchedSkills: r.matchedSkills,
+    missingSkills: r.missingSkills,
+    completedCollaborations: r.completedCollaborations,
+    experienceScore: r.experienceScore,
     requestStatus: requestStatusByPartner.get(r.entrepreneurId) ?? null,
   }));
   return {
@@ -89,7 +120,8 @@ export function allowedActions(
   alreadyRated: boolean,
 ): CollaborationAction[] {
   if (status === "pending") return role === "partner" ? ["accept", "reject"] : ["cancel"];
-  if (status === "accepted") return role === "requester" ? ["complete", "cancel"] : ["cancel"];
+  if (status === "accepted") return role === "partner" ? ["start", "cancel"] : ["complete", "cancel"];
+  if (status === "in_progress") return role === "requester" ? ["complete", "cancel"] : ["cancel"];
   if (status === "completed") return alreadyRated ? [] : ["rate"];
   return [];
 }

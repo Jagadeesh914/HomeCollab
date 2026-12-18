@@ -1,0 +1,32 @@
+flowchart TB
+  subgraph Client["Frontend Layer (@homecollab/web — React 18 + Vite + Tailwind)"]
+    UI["Pages: Landing, Auth, Dashboard, Profile, Orders, OrderDetail, Collaborations, Analytics"]
+    Shell["AppShell + Notifications Drawer + Router + AuthProvider"]
+  end
+  subgraph API["Backend HTTP & Security Layer (@homecollab/server — Express)"]
+    Express["Express Static Dist + JSON Middleware"]
+    Dispatch["Dispatcher: CORS/Origin Check, Security Headers, RateLimiter (20/min), Cookie JWT Auth"]
+    Routes["routes.ts + Zod Strict Validation Schemas"]
+  end
+  subgraph Services["Domain Services Layer"]
+    AuthSvc["AuthService (scrypt, SHA-256 AuthTokens, sessionVersion)"]
+    ProfSvc["ProfileService (Capacity, Normalized Skills, IST Availability)"]
+    OrderSvc["OrderService (E = max(0, D - C))"]
+    RecSvc["RecommendationService (Bounding Box + isSynthetic Isolation)"]
+    CollabSvc["CollaborationService (Tx Locks, Split Dispatch, Reassignment, Ratings)"]
+    NotifSvc["NotificationService (Dedup + User-Scoped Alerts)"]
+    AnalytSvc["AnalyticsService (Eqs. 14-16 + Completion Rate)"]
+  end
+  subgraph Engine["Core Algorithm (@homecollab/matching-engine — Zero Runtime Deps)"]
+    Single["matchCollaborators (Eqs. 1-11, Headroom Capacity, FNV-1a Tie-Breaker)"]
+    Split["planOrderSplit (Greedy Rank-Order Split Allocation)"]
+    Eval["evaluateScenarios + Baselines (Random, Nearest, Skill-Only)"]
+  end
+  subgraph Data["Persistence Layer (Repo Port)"]
+    PG["DrizzleRepo (PostgreSQL 16 + drizzle-orm + migrate.ts)"]
+    Mem["MemoryRepo (In-Memory Tx Mutex + Synthetic Seed)"]
+  end
+  Client -->|"HTTPS / Cookie hc_session + JSON"| API
+  Routes --> Services
+  RecSvc --> Engine
+  Services --> Data

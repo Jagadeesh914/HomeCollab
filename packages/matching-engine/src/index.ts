@@ -12,3 +12,6 @@ export * from "./ranking";
 export * from "./explain";
 export * from "./engine";
 export * from "./baselines";
+export * from "./splitting";
+export * from "./evaluation";
+export * from "./benchmark";

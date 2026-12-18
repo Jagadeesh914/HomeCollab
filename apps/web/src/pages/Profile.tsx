@@ -6,11 +6,12 @@ import { AvailabilityEditor, Stars } from "../components/widgets";
 import { ApiError, api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useAsync } from "../lib/hooks";
+import { Link } from "../lib/router";
 
 function BusinessPanel({ profile, onSaved }: { profile: ProfileDto; onSaved: (p: ProfileDto) => void }) {
   const toast = useToast();
   const { refresh } = useAuth();
-  const [f, setF] = useState({ businessName: profile.businessName, ownerName: profile.ownerName, bio: profile.bio, city: profile.city });
+  const [f, setF] = useState({ businessName: profile.businessName, ownerName: profile.ownerName, bio: profile.bio });
   const [fields, setFields] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
@@ -20,8 +21,7 @@ function BusinessPanel({ profile, onSaved }: { profile: ProfileDto; onSaved: (p:
     setBusy(true);
     setFields({});
     try {
-      const preset = CITY_PRESETS.find((c) => c.name === f.city);
-      const { profile: p } = await api.updateProfile({ ...f, ...(preset && f.city !== profile.city ? { lat: preset.lat, lng: preset.lng } : {}) });
+      const { profile: p } = await api.updateProfile(f);
       onSaved(p);
       await refresh();
       toast("success", "Business details saved");
@@ -31,19 +31,88 @@ function BusinessPanel({ profile, onSaved }: { profile: ProfileDto; onSaved: (p:
   };
 
   return (
-    <Panel title="Business details">
+    <Panel title="1. Business details">
       <form onSubmit={save} className="grid gap-4 sm:grid-cols-2" noValidate>
-        <TextInput label="Business name" value={f.businessName} onChange={set("businessName")} error={fields["businessName"]} />
-        <TextInput label="Your name" value={f.ownerName} onChange={set("ownerName")} error={fields["ownerName"]} />
-        <div className="sm:col-span-2">
-          <label className="mb-1.5 block text-sm font-semibold" htmlFor="city">City</label>
-          <select id="city" value={f.city} onChange={set("city")} className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm">
-            {[...new Set([profile.city, ...CITY_PRESETS.map((c) => c.name)])].map((c) => <option key={c}>{c}</option>)}
-          </select>
-          <p className="mt-1.5 text-xs text-ink-soft">Choosing a different city moves your map position to that city's centre. Other entrepreneurs only ever see your city and an approximate distance, never your exact address.</p>
-        </div>
+        <TextInput label="Business name" required value={f.businessName} onChange={set("businessName")} error={fields["businessName"]} />
+        <TextInput label="Your name" required value={f.ownerName} onChange={set("ownerName")} error={fields["ownerName"]} />
         <div className="sm:col-span-2"><TextArea label="About your kitchen" rows={3} value={f.bio} onChange={set("bio")} error={fields["bio"]} maxLength={500} hint="Optional. Up to 500 characters." /></div>
         <div className="sm:col-span-2"><Button type="submit" loading={busy}>Save details</Button></div>
+      </form>
+    </Panel>
+  );
+}
+
+function LocationPanel({ profile, onSaved }: { profile: ProfileDto; onSaved: (p: ProfileDto) => void }) {
+  const toast = useToast();
+  const { refresh } = useAuth();
+  const [city, setCity] = useState(profile.city);
+  const [coords, setCoords] = useState<{ lat: number; lng: number }>({ lat: profile.lat, lng: profile.lng });
+  const [busy, setBusy] = useState(false);
+  const [geoMsg, setGeoMsg] = useState<string | null>(null);
+
+  const onCityChange = (nextCity: string) => {
+    setCity(nextCity);
+    const preset = CITY_PRESETS.find((c) => c.name === nextCity);
+    if (preset) setCoords({ lat: preset.lat, lng: preset.lng });
+  };
+
+  const useDeviceLocation = () => {
+    setGeoMsg(null);
+    if (!navigator.geolocation) {
+      setGeoMsg("Your browser does not support device location. Pick a city from the list instead.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Math.round(pos.coords.latitude * 1000) / 1000;
+        const lng = Math.round(pos.coords.longitude * 1000) / 1000;
+        setCoords({ lat, lng });
+        setGeoMsg(`Location captured (${lat}, ${lng}, rounded for privacy). Save location to apply.`);
+      },
+      () => setGeoMsg("Could not read your location permission. Using your selected city instead."),
+      { timeout: 8000 },
+    );
+  };
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const { profile: p } = await api.updateProfile({ city, lat: coords.lat, lng: coords.lng });
+      onSaved(p);
+      await refresh();
+      toast("success", "Location and privacy settings saved");
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Could not save location");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel title="5. Location and privacy">
+      <form onSubmit={save} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
+          <div>
+            <label className="mb-1.5 block text-sm font-semibold" htmlFor="city">City (manual selection)</label>
+            <select id="city" value={city} onChange={(e) => onCityChange(e.target.value)} className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm">
+              {[...new Set([profile.city, ...CITY_PRESETS.map((c) => c.name)])].map((c) => <option key={c}>{c}</option>)}
+            </select>
+          </div>
+          <div>
+            <Button type="button" variant="secondary" icon="pin" onClick={useDeviceLocation}>
+              Use device location (optional)
+            </Button>
+          </div>
+        </div>
+        <div className="rounded-xl bg-mist px-4 py-3 text-xs text-ink-soft">
+          <p className="font-semibold text-ink">How your location stays private</p>
+          <p className="mt-1">
+            Location is used solely to calculate delivery distance for nearby collaborator matching (current point: {coords.lat.toFixed(3)}, {coords.lng.toFixed(3)}). Other entrepreneurs never see your street address or exact coordinates — only your city and approximate kilometer distance.
+          </p>
+        </div>
+        {geoMsg ? <InlineAlert tone="info">{geoMsg}</InlineAlert> : null}
+        <Button type="submit" loading={busy}>Save location</Button>
       </form>
     </Panel>
   );
@@ -76,15 +145,18 @@ function CapacityPanel({ profile, onSaved }: { profile: ProfileDto; onSaved: (p:
   };
 
   return (
-    <Panel title="Capacity and workload">
+    <Panel title="3. Production capacity and workload">
       <form onSubmit={save} className="space-y-4" noValidate>
         <div className="grid gap-4 sm:grid-cols-3">
-          <TextInput label="Capacity per order cycle" type="number" min={0} value={f.capacityUnits} onChange={(e) => setF({ ...f, capacityUnits: e.target.value })} error={fields["capacityUnits"]} hint="Most units you can make." />
-          <TextInput label="Already committed" type="number" min={0} value={f.committedUnits} onChange={(e) => setF({ ...f, committedUnits: e.target.value })} error={invalid ? "Cannot be more than your capacity" : fields["committedUnits"]} hint="Units promised to other work." />
-          <TextInput label="Past orders (self-declared)" type="number" min={0} value={f.declaredExperienceOrders} onChange={(e) => setF({ ...f, declaredExperienceOrders: e.target.value })} error={fields["declaredExperienceOrders"]} hint="Counts toward your experience score." />
+          <TextInput label="Total capacity (units/cycle)" type="number" min={0} value={f.capacityUnits} onChange={(e) => setF({ ...f, capacityUnits: e.target.value })} error={fields["capacityUnits"]} hint="Maximum units you can produce in one order cycle." />
+          <TextInput label="Committed capacity (units)" type="number" min={0} value={f.committedUnits} onChange={(e) => setF({ ...f, committedUnits: e.target.value })} error={invalid ? "Cannot exceed total capacity" : fields["committedUnits"]} hint="Units already reserved across active collaborations." />
+          <TextInput label="Past orders (self-declared)" type="number" min={0} value={f.declaredExperienceOrders} onChange={(e) => setF({ ...f, declaredExperienceOrders: e.target.value })} error={fields["declaredExperienceOrders"]} hint="Counts toward the 5% experience factor." />
         </div>
-        <div className="flex items-center justify-between rounded-xl bg-mist px-4 py-3 text-sm">
-          <span className="text-ink-soft">Free capacity offered to partners</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-mist px-4 py-3 text-sm">
+          <div>
+            <p className="font-semibold text-ink">Available capacity offered to partners</p>
+            <p className="text-xs text-ink-soft">Available ({invalid ? 0 : free}) = Total ({capacity}) − Committed ({committed}) units</p>
+          </div>
           <span className="font-display text-2xl font-bold tabular-nums">{invalid ? 0 : free}</span>
         </div>
         <label className="flex items-start gap-3 text-sm">
@@ -121,7 +193,7 @@ function SkillsPanel({ initial, suggestions }: { initial: string[]; suggestions:
   };
 
   return (
-    <Panel title="Skills and products">
+    <Panel title="2. Skills and products">
       <p className="mb-3 text-sm text-ink-soft">List what you can make. Partners are matched on how many of an order's required skills you have.</p>
       <div className="mb-3 flex min-h-10 flex-wrap gap-2">
         {skills.length === 0 ? <span className="text-sm text-ink-faint">No skills yet.</span> : null}
@@ -161,7 +233,7 @@ function AvailabilityPanel({ initial }: { initial: AvailabilitySlotDto[] }) {
     } catch (err) { toast("error", err instanceof Error ? err.message : "Could not save hours"); } finally { setBusy(false); }
   };
   return (
-    <Panel title="Weekly availability">
+    <Panel title="4. Working hours and weekly availability">
       <p className="mb-3 text-sm text-ink-soft">When can you take on collaboration work? Times are in India Standard Time. A partner's hours must overlap an order's window.</p>
       <AvailabilityEditor slots={slots} onChange={setSlots} />
       {slots.length === 0 ? <div className="mt-3"><InlineAlert tone="warn">With no hours set, you will never be recommended because nobody can be matched to your time.</InlineAlert></div> : null}
@@ -171,6 +243,10 @@ function AvailabilityPanel({ initial }: { initial: AvailabilitySlotDto[] }) {
 }
 
 export function Profile() {
+  const { state } = useAuth();
+  const toast = useToast();
+  const [resending, setResending] = useState(false);
+  const me = state.status === "authed" ? state.me : null;
   const load = useAsync(async () => {
     const [p, a, c] = await Promise.all([api.profile(), api.availability(), api.skillCatalog()]);
     return { profile: p.profile, slots: a.slots, catalog: c.skills };
@@ -181,31 +257,82 @@ export function Profile() {
   if (load.loading && !load.data) return <LoadingBlock label="Loading your profile" />;
   if (load.error || !load.data || !profile) return <ErrorState error={load.error ?? "Could not load your profile"} onRetry={load.reload} />;
 
+  const resendVerification = async () => {
+    setResending(true);
+    try {
+      const res = await api.resendVerification();
+      toast("success", res.message);
+    } catch (err) {
+      toast("error", err instanceof Error ? err.message : "Could not send verification link");
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const checks = [
+    Boolean(profile.businessName && profile.ownerName),
+    profile.skills.length > 0,
+    profile.capacityUnits > 0,
+    load.data.slots.length > 0,
+    Boolean(profile.city),
+    Boolean(me?.emailVerified),
+  ];
+  const completionPct = Math.round((checks.filter(Boolean).length / checks.length) * 100);
+
   return (
     <div className="space-y-6">
-      <PageHeader title="Profile and capacity" subtitle="This is what other entrepreneurs are matched against, so keep it accurate." actions={profile.isSynthetic ? <DemoBadge /> : null} />
-      <Panel title="Your track record">
+      <PageHeader
+        title="Profile and capacity"
+        subtitle="Manage your business profile, production capacity, working hours, privacy-preserving location, and track record."
+        actions={
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge tone={completionPct === 100 ? "leaf" : "brand"}>Profile {completionPct}% complete</Badge>
+            {me ? <Badge tone={me.emailVerified ? "leaf" : "saffron"}>{me.emailVerified ? "Email verified" : "Email not verified"}</Badge> : null}
+            {profile.isSynthetic ? <DemoBadge /> : null}
+          </span>
+        }
+      />
+      <div className="rounded-2xl border border-line bg-white p-4">
+        <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
+          <span className="text-ink-soft">Matching readiness</span>
+          <span className="text-brand-700">{completionPct}%</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-mist">
+          <div className="h-full rounded-full bg-brand-700 transition-all" style={{ width: `${completionPct}%` }} />
+        </div>
+      </div>
+      {me && !me.emailVerified ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-saffron-100 bg-saffron-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-saffron-700"><span className="font-bold">Email not verified.</span> Verify <span className="font-semibold">{me.email}</span> using your verification link.</p>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button size="sm" variant="secondary" loading={resending} onClick={resendVerification}>Resend verification</Button>
+            <Link to="/verify-email" className="text-sm font-semibold text-brand-700 hover:underline">Verify token</Link>
+          </div>
+        </div>
+      ) : null}
+      <BusinessPanel profile={profile} onSaved={setProfile} />
+      <SkillsPanel initial={profile.skills} suggestions={load.data.catalog} />
+      <CapacityPanel profile={profile} onSaved={setProfile} />
+      <AvailabilityPanel initial={load.data.slots} />
+      <LocationPanel profile={profile} onSaved={setProfile} />
+      <Panel title="6. Ratings and track record">
         <div className="flex flex-wrap items-center gap-x-8 gap-y-3 text-sm">
           <div>
-            <p className="text-ink-soft">Reliability</p>
+            <p className="text-ink-soft">Reliability score</p>
             <p className="font-display text-3xl font-bold tabular-nums">{Math.round(profile.reliability.score * 100)}<span className="text-base text-ink-faint">/100</span></p>
           </div>
           <div>
-            <p className="text-ink-soft">Ratings</p>
+            <p className="text-ink-soft">Average rating</p>
             <p className="flex items-center gap-2 font-semibold">{profile.reliability.averageStars !== null ? <><Stars value={profile.reliability.averageStars} />{profile.reliability.averageStars.toFixed(1)} from {profile.reliability.ratingCount}</> : "No ratings yet"}</p>
           </div>
           <div>
             <p className="text-ink-soft">Completed collaborations</p>
             <p className="font-semibold">{profile.completedCollaborations}</p>
           </div>
-          {profile.reliability.ratingCount === 0 ? <Badge tone="brand">Starts at 75 until you are rated</Badge> : null}
+          {profile.reliability.ratingCount === 0 ? <Badge tone="brand">Cold-start baseline: 75/100 until rated</Badge> : null}
         </div>
-        <p className="mt-3 text-xs text-ink-soft">Reliability is a smoothed average, so a single rating cannot make a newcomer outrank someone with a long, consistent record. Withdrawing from an accepted collaboration counts as a 1-star outcome.</p>
+        <p className="mt-3 text-xs text-ink-soft">Reliability uses Laplace/Bayesian smoothing toward 75/100 so one early rating cannot outrank someone with a long, consistent record. Withdrawing from an accepted collaboration records a 1-star reliability penalty.</p>
       </Panel>
-      <BusinessPanel profile={profile} onSaved={setProfile} />
-      <CapacityPanel profile={profile} onSaved={setProfile} />
-      <SkillsPanel initial={profile.skills} suggestions={load.data.catalog} />
-      <AvailabilityPanel initial={load.data.slots} />
     </div>
   );
 }

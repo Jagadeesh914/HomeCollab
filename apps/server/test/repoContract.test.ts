@@ -15,7 +15,7 @@ const T = (s: string) => new Date(`2026-12-0${s}:00:00Z`);
 const BIG = { minLat: -90, maxLat: 90, minLng: -180, maxLng: 180 };
 
 function user(email: string): UserRecord {
-  return { id: randomUUID(), email, passwordHash: "scrypt$x", createdAt: T("1T10") };
+  return { id: randomUUID(), email, passwordHash: "scrypt$x", emailVerifiedAt: null, sessionVersion: 1, createdAt: T("1T10") };
 }
 function ent(userId: string, name: string, o: Partial<EntrepreneurRecord> = {}): EntrepreneurRecord {
   return {
@@ -33,7 +33,7 @@ function order(requesterId: string, o: Partial<OrderRecord> = {}): OrderRecord {
 function request(orderId: string, requesterId: string, partnerId: string, o: Partial<RequestRecord> = {}): RequestRecord {
   return {
     id: randomUUID(), orderId, requesterId, partnerId, runId: null, quantityUnits: 60, message: "", status: "pending", matchScore: 0.9, matchRank: 1,
-    distanceKm: 3.2, cancelledBy: null, createdAt: T("3T10"), respondedAt: null, acceptedAt: null, completedAt: null, updatedAt: T("3T10"), ...o,
+    distanceKm: 3.2, cancelledBy: null, createdAt: T("3T10"), respondedAt: null, acceptedAt: null, startedAt: null, completedAt: null, updatedAt: T("3T10"), ...o,
   };
 }
 function run(orderId: string, o: Partial<RunRecord> = {}): RunRecord {
@@ -136,28 +136,49 @@ function contract(name: string, setup: () => Promise<{ ctx: Ctx; reset: () => Pr
       assert.equal(await repo().averageRunDurationMs(a.id), 3);
     });
 
-    it("enforces one live request per partner and one accepted collaboration per order", async () => {
+    it("updates user verification and sessionVersion, and enforces one-time unexpired auth tokens", async () => {
+      const { ua } = await twoPeople(repo());
+      const updated = await repo().updateUser(ua.id, { emailVerifiedAt: T("2T10"), sessionVersion: 2 });
+      assert.equal(updated.emailVerifiedAt?.getTime(), T("2T10").getTime());
+      assert.equal(updated.sessionVersion, 2);
+
+      await repo().createAuthToken({
+        id: randomUUID(), userId: ua.id, purpose: "email_verification", tokenHash: "hash-active",
+        expiresAt: T("3T10"), usedAt: null, createdAt: T("2T10"),
+      });
+      await repo().createAuthToken({
+        id: randomUUID(), userId: ua.id, purpose: "email_verification", tokenHash: "hash-expired",
+        expiresAt: T("2T11"), usedAt: null, createdAt: T("2T10"),
+      });
+      // Wrong purpose or expired fails
+      assert.equal(await repo().consumeAuthToken("hash-active", "password_reset", T("2T12")), null);
+      assert.equal(await repo().consumeAuthToken("hash-expired", "email_verification", T("2T12")), null);
+      // First valid consumption succeeds, second reuse fails
+      const consumed = await repo().consumeAuthToken("hash-active", "email_verification", T("2T12"));
+      assert.equal(consumed?.userId, ua.id);
+      assert.equal(await repo().consumeAuthToken("hash-active", "email_verification", T("2T13")), null);
+    });
+
+    it("enforces one live/completed allocation per partner and supports multiple distinct partners on an order", async () => {
       const { a, b } = await twoPeople(repo());
       const uc = user(`c-${randomUUID()}@x.test`);
       const c = ent(uc.id, "Gamma");
       await repo().createUserWithProfile(uc, c);
       const o = order(a.id);
       await repo().createOrder(o);
-      const r1 = request(o.id, a.id, b.id);
+      assert.equal((await repo().getOrder(o.id, { forUpdate: true }))?.id, o.id);
+      const r1 = request(o.id, a.id, b.id, { quantityUnits: 30 });
       await repo().createRequest(r1);
       assert.equal((await repo().findActiveRequest(o.id, b.id))?.id, r1.id);
-      await assert.rejects(() => repo().createRequest(request(o.id, a.id, b.id)), (e) => e instanceof UniqueViolationError && e.constraint === "active_request");
-      const r2 = request(o.id, a.id, c.id);
+      await assert.rejects(() => repo().createRequest(request(o.id, a.id, b.id, { quantityUnits: 30 })), (e) => e instanceof UniqueViolationError && e.constraint === "active_request");
+      const r2 = request(o.id, a.id, c.id, { quantityUnits: 30 });
       await repo().createRequest(r2);
       await repo().updateRequest(r1.id, { status: "accepted", acceptedAt: T("4T10"), respondedAt: T("4T10"), updatedAt: T("4T10") });
-      await assert.rejects(() => repo().updateRequest(r2.id, { status: "accepted", acceptedAt: T("4T11"), updatedAt: T("4T11") }), (e) => e instanceof UniqueViolationError && e.constraint === "order_accepted");
-      assert.equal(await repo().cancelOtherPendingRequests(o.id, r1.id, T("4T12")), 1);
-      const after = await repo().getRequest(r2.id);
-      assert.equal(after?.status, "cancelled");
-      assert.equal(after?.cancelledBy, "system");
-      // a rejected request frees the slot for a new one
+      await repo().updateRequest(r2.id, { status: "accepted", acceptedAt: T("4T11"), respondedAt: T("4T11"), updatedAt: T("4T11") });
+      assert.equal((await repo().getRequest(r2.id))?.status, "accepted");
+      // cancelling frees the slot for a new request to partner b
       await repo().updateRequest(r1.id, { status: "cancelled", cancelledBy: "partner", updatedAt: T("4T13") });
-      await repo().createRequest(request(o.id, a.id, b.id));
+      await repo().createRequest(request(o.id, a.id, b.id, { quantityUnits: 30 }));
     });
 
     it("lists requests by order and by role, newest first", async () => {

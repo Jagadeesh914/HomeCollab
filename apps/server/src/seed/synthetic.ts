@@ -72,7 +72,7 @@ export async function seedSyntheticData(repo: Repo, opts: SeedOptions): Promise<
 
   const people: Array<{ e: EntrepreneurRecord; skills: string[]; slots: SlotRecord[] }> = [];
   const add = async (email: string, e: Omit<EntrepreneurRecord, "id" | "userId" | "createdAt" | "updatedAt" | "isSynthetic" | "bio" | "utcOffsetMinutes" | "openToCollab"> & { openToCollab?: boolean }, skills: string[], slots: SlotRecord[]) => {
-    const user: UserRecord = { id: randomUUID(), email, passwordHash, createdAt: now };
+    const user: UserRecord = { id: randomUUID(), email, passwordHash, emailVerifiedAt: now, sessionVersion: 1, createdAt: now };
     const rec: EntrepreneurRecord = { id: randomUUID(), userId: user.id, bio: BIO, utcOffsetMinutes: 330, openToCollab: true, isSynthetic: true, createdAt: now, updatedAt: now, ...e };
     await repo.createUserWithProfile(user, rec);
     await repo.setSkills(rec.id, skills);
@@ -129,7 +129,7 @@ export async function seedSyntheticData(repo: Repo, opts: SeedOptions): Promise<
     const request: RequestRecord = {
       id: randomUUID(), orderId: order.id, requesterId, partnerId, runId: null, quantityUnits: qty, message: "", status: "completed",
       matchScore: null, matchRank: null, distanceKm: Math.round((1 + rng() * 10) * 10) / 10, cancelledBy: null,
-      createdAt: order.createdAt, respondedAt: start, acceptedAt: start, completedAt: done, updatedAt: done,
+      createdAt: order.createdAt, respondedAt: start, acceptedAt: start, startedAt: start, completedAt: done, updatedAt: done,
     };
     await repo.createRequest(request);
     collaborations++;

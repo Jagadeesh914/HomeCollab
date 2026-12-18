@@ -31,4 +31,6 @@ How this addresses the limitation:
 
 ## Relationship to the research paper
 
-The paper's published Eq. 5 (`min(C_i / E, 1)`), seven-stage methodology, mandatory feasibility constraints, and six-factor weights (`30% / 25% / 15% / 15% / 10% / 5%`) remain the baseline reference. The paper's reported prototype comparison figures (**Top-1: 82%**, **Top-3: 90%**) are preserved as historical results from the original formulation and have **not** been reproduced or re-evaluated using the updated headroom-aware implementation.
+The paper's published Eq. 5 (`min(C_i / E, 1)`), seven-stage methodology, mandatory feasibility constraints, and six-factor weights (`30% / 25% / 15% / 15% / 10% / 5%`) remain the baseline reference. Single-partner matching (`matchCollaborators`) retains `minCapacityFraction = 1`, while multi-partner order splitting (`planOrderSplit` in `packages/matching-engine/src/splitting.ts`) applies the same six weights, mandatory constraints, and headroom-aware capacity scoring across multiple partners when one partner cannot absorb the entire excess.
+
+The paper's reported prototype comparison figures (**Top-1: 82%**, **Top-3: 90%**) are preserved as historical results from the original formulation and have **not** been reproduced or re-evaluated using the updated headroom-aware implementation or the new 20-scenario synthetic benchmark (`npm run evaluate`).

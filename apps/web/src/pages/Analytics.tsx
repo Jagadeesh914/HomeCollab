@@ -1,4 +1,4 @@
-import { ErrorState, LoadingBlock, PageHeader, Panel, InlineAlert } from "../components/ui";
+import { Button, ErrorState, LoadingBlock, PageHeader, Panel, InlineAlert } from "../components/ui";
 import { BarList, Ring, Stars } from "../components/widgets";
 import { api } from "../lib/api";
 import { timeAgo } from "../lib/format";
@@ -24,36 +24,42 @@ export function Analytics() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Analytics" subtitle="Everything here is calculated from your real activity on the platform. Nothing is estimated." />
+      <PageHeader
+        title="Analytics"
+        subtitle="Computed directly from your account's live platform records."
+        actions={<Button variant="secondary" size="sm" onClick={load.reload}>Refresh</Button>}
+      />
       {noData ? <InlineAlert tone="info">There is no activity yet, so most figures show N/A. They fill in as you create orders and send or receive requests.</InlineAlert> : null}
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Panel><Ring value={a.acceptanceRate} label="Acceptance rate" /><p className="mt-3 text-xs text-ink-faint">Requests ever accepted ÷ requests you sent (paper Eq. 14).</p></Panel>
-        <Metric label="Average collaboration distance" value={a.averageCollaborationDistanceKm} unit="km" note="Mean distance of accepted collaborations (paper Eq. 15)." />
-        <Metric label="Average matching time" value={a.averageMatchingTimeMs} unit="ms" note="Engine time per recommendation run on this server (paper Eq. 16)." />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Panel><Ring value={a.acceptanceRate} label="Acceptance rate" /><p className="mt-3 text-xs text-ink-faint">Accepted requests ÷ total sent (paper Eq. 14).</p></Panel>
+        <Panel><Ring value={a.completionRate} label="Completion rate" /><p className="mt-3 text-xs text-ink-faint">Completed ÷ ever-accepted collaborations.</p></Panel>
+        <Metric label="Average distance" value={a.averageCollaborationDistanceKm} unit="km" note="Mean distance of accepted collaborations (paper Eq. 15)." />
+        <Metric label="Average matching time" value={a.averageMatchingTimeMs} unit="ms" note="Engine latency per run on this server (paper Eq. 16)." />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Your orders">
+        <Panel title={`Your orders (${a.orders.total} created)`}>
           <BarList rows={[
             { label: "Open", value: a.orders.open, color: "#3340a8" }, { label: "Matched", value: a.orders.matched, color: "#e0a010" },
             { label: "Fulfilled", value: a.orders.fulfilled, color: "#23805a" }, { label: "Cancelled", value: a.orders.cancelled, color: "#8c8576" },
           ]} />
-          <p className="mt-4 text-sm text-ink-soft"><span className="font-bold text-ink">{a.unitsOutsourced}</span> units delivered by partners across completed orders.</p>
+          <p className="mt-4 text-sm text-ink-soft"><span className="font-bold text-ink">{a.unitsOutsourced}</span> extra units delivered by partners across completed orders.</p>
         </Panel>
-        <Panel title="Requests you sent">
+        <Panel title={`Requests you sent (${a.requestsSent.total})`}>
           <BarList rows={[
             { label: "Pending", value: a.requestsSent.pending, color: "#e0a010" }, { label: "Accepted", value: a.requestsSent.accepted, color: "#3340a8" },
-            { label: "Completed", value: a.requestsSent.completed, color: "#23805a" }, { label: "Declined", value: a.requestsSent.rejected, color: "#b42318" },
-            { label: "Cancelled", value: a.requestsSent.cancelled, color: "#8c8576" },
+            { label: "In progress", value: a.requestsSent.inProgress, color: "#26308a" }, { label: "Completed", value: a.requestsSent.completed, color: "#23805a" },
+            { label: "Declined", value: a.requestsSent.rejected, color: "#b42318" }, { label: "Cancelled", value: a.requestsSent.cancelled, color: "#8c8576" },
           ]} />
         </Panel>
-        <Panel title="Requests you received">
+        <Panel title={`Requests you received (${a.requestsReceived.total})`}>
           <BarList rows={[
             { label: "Pending", value: a.requestsReceived.pending, color: "#e0a010" }, { label: "Accepted", value: a.requestsReceived.accepted, color: "#3340a8" },
-            { label: "Completed", value: a.requestsReceived.completed, color: "#23805a" }, { label: "Declined", value: a.requestsReceived.rejected, color: "#b42318" },
+            { label: "In progress", value: a.requestsReceived.inProgress, color: "#26308a" }, { label: "Completed", value: a.requestsReceived.completed, color: "#23805a" },
+            { label: "Declined", value: a.requestsReceived.rejected, color: "#b42318" },
           ]} />
-          <p className="mt-4 text-sm text-ink-soft"><span className="font-bold text-ink">{a.unitsFulfilledAsPartner}</span> units fulfilled for others.</p>
+          <p className="mt-4 text-sm text-ink-soft"><span className="font-bold text-ink">{a.unitsFulfilledAsPartner}</span> units fulfilled for other entrepreneurs.</p>
         </Panel>
         <Panel title="Ratings you received">
           <div className="mb-4 flex items-center gap-3">
@@ -65,6 +71,16 @@ export function Analytics() {
           <p className="mt-4 text-xs text-ink-faint">Reliability score used in rankings: {Math.round(a.reliability.score * 100)}/100 (smoothed toward 75 when you have few ratings).</p>
         </Panel>
       </div>
+
+      <Panel title="Matching benchmarks vs your live activity">
+        <p className="text-sm text-ink-soft">
+          Metrics above come solely from your account's real database records. By contrast, ranking accuracy metrics are evaluated offline on fixed benchmark scenarios using the deterministic six-factor engine (Skill 30%, Capacity 25%, Location 15%, Availability 15%, Reliability 10%, Experience 5%):
+        </p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-ink-soft">
+          <li><strong>20-scenario synthetic evaluation benchmark</strong> (<code className="rounded bg-mist px-1 py-0.5">npm run evaluate</code>): reproducible synthetic dataset designed to test tie-breaking, capacity headroom, feasibility exclusion, and multi-factor ranking.</li>
+          <li><strong>Historical research paper benchmark</strong> (published Top-1: 82%, Top-3: 90%): historical reference results reported in the paper; not reproduced here against this updated implementation.</li>
+        </ul>
+      </Panel>
 
       <Panel title="Recent activity">
         {a.recentActivity.length === 0 ? <p className="text-sm text-ink-soft">Nothing yet.</p> : (

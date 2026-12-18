@@ -22,7 +22,7 @@ import {
 import type { StoredRunResult } from "../domain/types";
 
 export const orderStatus = pgEnum("order_status", ["open", "matched", "fulfilled", "cancelled"]);
-export const requestStatus = pgEnum("request_status", ["pending", "accepted", "rejected", "cancelled", "completed"]);
+export const requestStatus = pgEnum("request_status", ["pending", "accepted", "in_progress", "rejected", "cancelled", "completed"]);
 export const cancelledByEnum = pgEnum("cancelled_by", ["requester", "partner", "system"]);
 
 const ts = (name: string) => timestamp(name, { withTimezone: true });
@@ -31,8 +31,24 @@ export const users = pgTable("users", {
   id: uuid("id").primaryKey(),
   email: text("email").notNull().unique("users_email_unique"),
   passwordHash: text("password_hash").notNull(),
+  emailVerifiedAt: ts("email_verified_at"),
+  sessionVersion: integer("session_version").notNull().default(1),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
+
+export const authTokens = pgTable(
+  "auth_tokens",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    purpose: text("purpose").$type<"email_verification" | "password_reset">().notNull(),
+    tokenHash: text("token_hash").notNull().unique("auth_tokens_hash_unique"),
+    expiresAt: ts("expires_at").notNull(),
+    usedAt: ts("used_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => ({ byUserPurpose: index("auth_tokens_user_purpose_idx").on(t.userId, t.purpose, t.createdAt) }),
+);
 
 export const entrepreneurs = pgTable("entrepreneurs", {
   id: uuid("id").primaryKey(),
@@ -147,12 +163,12 @@ export const collaborationRequests = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
     respondedAt: ts("responded_at"),
     acceptedAt: ts("accepted_at"),
+    startedAt: ts("started_at"),
     completedAt: ts("completed_at"),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => ({
-    activePerPartner: uniqueIndex("uniq_active_request_per_partner").on(t.orderId, t.partnerId).where(sql`${t.status} in ('pending', 'accepted')`),
-    oneAcceptedPerOrder: uniqueIndex("uniq_one_accepted_per_order").on(t.orderId).where(sql`${t.status} in ('accepted', 'completed')`),
+    activePerPartner: uniqueIndex("uniq_active_request_per_partner").on(t.orderId, t.partnerId).where(sql`${t.status} in ('pending', 'accepted', 'in_progress', 'completed')`),
     byPartner: index("requests_partner_idx").on(t.partnerId, t.createdAt),
     byRequester: index("requests_requester_idx").on(t.requesterId, t.createdAt),
   }),
@@ -172,5 +188,24 @@ export const ratings = pgTable(
   (t) => ({
     uniqueRating: uniqueIndex("uniq_rating_per_rater").on(t.requestId, t.raterId),
     byRatee: index("ratings_ratee_idx").on(t.rateeId),
+  }),
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    link: text("link"),
+    dedupKey: text("dedup_key"),
+    readAt: ts("read_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => ({
+    byUser: index("notifications_user_created_idx").on(t.userId, t.createdAt),
+    dedup: uniqueIndex("uniq_notification_dedup").on(t.userId, t.dedupKey).where(sql`${t.dedupKey} is not null`),
   }),
 );

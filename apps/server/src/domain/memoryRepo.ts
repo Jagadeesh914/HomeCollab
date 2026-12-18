@@ -1,9 +1,13 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { OrderStatus } from "@homecollab/shared";
-import { UniqueViolationError, type EntrepreneurPatch, type Repo, type RequestPatch } from "./repo";
+import { UniqueViolationError, type EntrepreneurPatch, type Repo, type RequestPatch, type UserPatch } from "./repo";
 import type {
+  AuthTokenPurpose,
+  AuthTokenRecord,
   BoundingBox,
   CandidateBundle,
   EntrepreneurRecord,
+  NotificationRecord,
   OrderRecord,
   RatingRecord,
   ReliabilityAggregate,
@@ -15,6 +19,7 @@ import type {
 
 interface State {
   users: Map<string, UserRecord>;
+  authTokens: Map<string, AuthTokenRecord>;
   entrepreneurs: Map<string, EntrepreneurRecord>;
   skillCatalog: Set<string>;
   entrepreneurSkills: Map<string, string[]>;
@@ -23,10 +28,12 @@ interface State {
   runs: Map<string, RunRecord>;
   requests: Map<string, RequestRecord>;
   ratings: Map<string, RatingRecord>;
+  notifications: Map<string, NotificationRecord>;
 }
 
 const emptyState = (): State => ({
   users: new Map(),
+  authTokens: new Map(),
   entrepreneurs: new Map(),
   skillCatalog: new Set(),
   entrepreneurSkills: new Map(),
@@ -35,23 +42,42 @@ const emptyState = (): State => ({
   runs: new Map(),
   requests: new Map(),
   ratings: new Map(),
+  notifications: new Map(),
 });
 
 const copy = <T extends object>(o: T): T => ({ ...o });
-const ACTIVE = new Set(["pending", "accepted"]);
-const HOLDING = new Set(["accepted", "completed"]);
+const ACTIVE = new Set(["pending", "accepted", "in_progress", "completed"]);
 
 /** In-memory repository: used by unit tests and by `--memory` demo mode. Data is lost on restart. */
 export class MemoryRepo implements Repo {
   private s: State = emptyState();
+  private txTail: Promise<void> = Promise.resolve();
+  private txContext = new AsyncLocalStorage<boolean>();
 
   async transaction<T>(fn: (tx: Repo) => Promise<T>): Promise<T> {
+    if (this.txContext.getStore()) {
+      const snapshot = structuredClone(this.s);
+      try {
+        return await fn(this);
+      } catch (err) {
+        this.s = snapshot;
+        throw err;
+      }
+    }
+    const prev = this.txTail;
+    let release!: () => void;
+    this.txTail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await prev;
     const snapshot = structuredClone(this.s);
     try {
-      return await fn(this);
+      return await this.txContext.run(true, () => fn(this));
     } catch (err) {
       this.s = snapshot;
       throw err;
+    } finally {
+      release();
     }
   }
 
@@ -68,6 +94,28 @@ export class MemoryRepo implements Repo {
   async getUserById(id: string) {
     const u = this.s.users.get(id);
     return u ? copy(u) : null;
+  }
+  async updateUser(id: string, patch: UserPatch) {
+    const u = this.s.users.get(id);
+    if (!u) throw new Error(`user not found: ${id}`);
+    Object.assign(u, patch);
+    return copy(u);
+  }
+  async createAuthToken(token: AuthTokenRecord) {
+    this.s.authTokens.set(token.id, copy(token));
+  }
+  async invalidateUnusedAuthTokens(userId: string, purpose: AuthTokenPurpose, now: Date) {
+    for (const t of this.s.authTokens.values()) {
+      if (t.userId === userId && t.purpose === purpose && t.usedAt === null) t.usedAt = now;
+    }
+  }
+  async consumeAuthToken(tokenHash: string, purpose: AuthTokenPurpose, now: Date) {
+    const t = [...this.s.authTokens.values()].find(
+      (x) => x.tokenHash === tokenHash && x.purpose === purpose && x.usedAt === null && x.expiresAt.getTime() > now.getTime(),
+    );
+    if (!t) return null;
+    t.usedAt = now;
+    return copy(t);
   }
   async getEntrepreneur(id: string) {
     const e = this.s.entrepreneurs.get(id);
@@ -89,12 +137,13 @@ export class MemoryRepo implements Repo {
     Object.assign(e, patch, { updatedAt: now });
     return copy(e);
   }
-  async listCandidateBundles({ excludeId, bbox }: { excludeId: string; bbox: BoundingBox }): Promise<CandidateBundle[]> {
+  async listCandidateBundles({ excludeId, bbox, isSynthetic }: { excludeId: string; bbox: BoundingBox; isSynthetic?: boolean }): Promise<CandidateBundle[]> {
     return [...this.s.entrepreneurs.values()]
       .filter(
         (e) =>
           e.id !== excludeId &&
           e.openToCollab &&
+          (isSynthetic === undefined || e.isSynthetic === isSynthetic) &&
           e.lat >= bbox.minLat && e.lat <= bbox.maxLat &&
           e.lng >= bbox.minLng && e.lng <= bbox.maxLng,
       )
@@ -111,6 +160,9 @@ export class MemoryRepo implements Repo {
       this.s.users.delete(u.id);
       for (const e of [...this.s.entrepreneurs.values()]) if (e.userId === u.id) { eids.add(e.id); this.s.entrepreneurs.delete(e.id); }
     }
+    const uids = new Set(users.map((u) => u.id));
+    for (const t of [...this.s.authTokens.values()]) if (uids.has(t.userId)) this.s.authTokens.delete(t.id);
+    for (const n of [...this.s.notifications.values()]) if (uids.has(n.userId)) this.s.notifications.delete(n.id);
     for (const id of eids) { this.s.entrepreneurSkills.delete(id); this.s.slots.delete(id); }
     const orderIds = new Set([...this.s.orders.values()].filter((o) => eids.has(o.requesterId)).map((o) => o.id));
     for (const id of orderIds) this.s.orders.delete(id);
@@ -195,8 +247,14 @@ export class MemoryRepo implements Repo {
   async updateRequest(id: string, patch: RequestPatch) {
     const r = this.s.requests.get(id);
     if (!r) throw new Error(`request not found: ${id}`);
-    if (patch.status && HOLDING.has(patch.status) && [...this.s.requests.values()].some((x) => x.id !== id && x.orderId === r.orderId && HOLDING.has(x.status)))
-      throw new UniqueViolationError("order_accepted");
+    if (
+      patch.status &&
+      ACTIVE.has(patch.status) &&
+      !ACTIVE.has(r.status) &&
+      [...this.s.requests.values()].some((x) => x.id !== id && x.orderId === r.orderId && x.partnerId === r.partnerId && ACTIVE.has(x.status))
+    ) {
+      throw new UniqueViolationError("active_request");
+    }
     Object.assign(r, patch);
     return copy(r);
   }
@@ -243,5 +301,36 @@ export class MemoryRepo implements Repo {
       for (const id of [q.requesterId, q.partnerId]) if (out.has(id)) out.set(id, (out.get(id) ?? 0) + 1);
     }
     return out;
+  }
+
+  // ----- notifications -----
+  async createNotification(n: NotificationRecord) {
+    if (n.dedupKey && [...this.s.notifications.values()].some((x) => x.userId === n.userId && x.dedupKey === n.dedupKey)) {
+      return;
+    }
+    this.s.notifications.set(n.id, copy(n));
+  }
+  async listNotifications(userId: string, limit = 50) {
+    return [...this.s.notifications.values()]
+      .filter((n) => n.userId === userId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, limit)
+      .map(copy);
+  }
+  async markNotificationRead(id: string, userId: string, now: Date) {
+    const n = this.s.notifications.get(id);
+    if (!n || n.userId !== userId) return null;
+    if (!n.readAt) n.readAt = now;
+    return copy(n);
+  }
+  async markAllNotificationsRead(userId: string, now: Date) {
+    let count = 0;
+    for (const n of this.s.notifications.values()) {
+      if (n.userId === userId && !n.readAt) {
+        n.readAt = now;
+        count++;
+      }
+    }
+    return count;
   }
 }

@@ -45,12 +45,18 @@ export function Spinner({ className = "h-5 w-5" }: { className?: string }) {
 // ---------- Form fields ----------
 const FIELD = "w-full rounded-lg border border-line bg-white px-3 text-sm text-ink placeholder:text-ink-faint focus:border-brand-600 disabled:bg-mist";
 
-export function Field({ label, hint, error, children, htmlFor }: { label: string; hint?: ReactNode; error?: string; children: ReactNode; htmlFor?: string }) {
+export function Field({ label, hint, error, children, htmlFor, describedById }: {
+  label: string; hint?: ReactNode; error?: string; children: ReactNode; htmlFor?: string; describedById?: string;
+}) {
   return (
     <div className="space-y-1.5">
       <label htmlFor={htmlFor} className="block text-sm font-semibold text-ink">{label}</label>
       {children}
-      {error ? <p className="text-sm text-danger-600" role="alert">{error}</p> : hint ? <p className="text-xs text-ink-soft">{hint}</p> : null}
+      {error ? (
+        <p id={describedById} className="text-sm text-danger-600" role="alert">{error}</p>
+      ) : hint ? (
+        <p id={describedById} className="text-xs text-ink-soft">{hint}</p>
+      ) : null}
     </div>
   );
 }
@@ -58,9 +64,16 @@ export function Field({ label, hint, error, children, htmlFor }: { label: string
 export function TextInput({ label, hint, error, className, id, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: ReactNode; error?: string }) {
   const auto = useId();
   const fid = id ?? auto;
+  const msgId = error || hint ? `${fid}-desc` : undefined;
   return (
-    <Field label={label} hint={hint} error={error} htmlFor={fid}>
-      <input id={fid} {...rest} aria-invalid={Boolean(error)} className={cx(FIELD, "h-10", error && "border-danger-600", className)} />
+    <Field label={label} hint={hint} error={error} htmlFor={fid} describedById={msgId}>
+      <input
+        id={fid}
+        {...rest}
+        aria-invalid={Boolean(error)}
+        aria-describedby={msgId}
+        className={cx(FIELD, "h-10 transition-colors", error && "border-danger-600", className)}
+      />
     </Field>
   );
 }
@@ -68,9 +81,16 @@ export function TextInput({ label, hint, error, className, id, ...rest }: InputH
 export function TextArea({ label, hint, error, id, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: ReactNode; error?: string }) {
   const auto = useId();
   const fid = id ?? auto;
+  const msgId = error || hint ? `${fid}-desc` : undefined;
   return (
-    <Field label={label} hint={hint} error={error} htmlFor={fid}>
-      <textarea id={fid} {...rest} className={cx(FIELD, "py-2", error && "border-danger-600")} />
+    <Field label={label} hint={hint} error={error} htmlFor={fid} describedById={msgId}>
+      <textarea
+        id={fid}
+        {...rest}
+        aria-invalid={Boolean(error)}
+        aria-describedby={msgId}
+        className={cx(FIELD, "py-2 transition-colors", error && "border-danger-600")}
+      />
     </Field>
   );
 }
@@ -78,9 +98,18 @@ export function TextArea({ label, hint, error, id, ...rest }: TextareaHTMLAttrib
 export function SelectInput({ label, hint, error, id, children, ...rest }: SelectHTMLAttributes<HTMLSelectElement> & { label: string; hint?: ReactNode; error?: string }) {
   const auto = useId();
   const fid = id ?? auto;
+  const msgId = error || hint ? `${fid}-desc` : undefined;
   return (
-    <Field label={label} hint={hint} error={error} htmlFor={fid}>
-      <select id={fid} {...rest} className={cx(FIELD, "h-10", error && "border-danger-600")}>{children}</select>
+    <Field label={label} hint={hint} error={error} htmlFor={fid} describedById={msgId}>
+      <select
+        id={fid}
+        {...rest}
+        aria-invalid={Boolean(error)}
+        aria-describedby={msgId}
+        className={cx(FIELD, "h-10 transition-colors", error && "border-danger-600")}
+      >
+        {children}
+      </select>
     </Field>
   );
 }
@@ -105,10 +134,13 @@ export function DemoBadge() {
 
 const STATUS_TONE: Record<string, Tone> = {
   open: "brand", matched: "saffron", fulfilled: "leaf", cancelled: "neutral",
-  pending: "saffron", accepted: "brand", rejected: "danger", completed: "leaf",
+  pending: "saffron", accepted: "brand", in_progress: "brand", rejected: "danger", completed: "leaf",
+};
+const STATUS_LABELS: Record<string, string> = {
+  in_progress: "In progress",
 };
 export function StatusBadge({ status }: { status: string }) {
-  return <Badge tone={STATUS_TONE[status] ?? "neutral"} className="capitalize">{status}</Badge>;
+  return <Badge tone={STATUS_TONE[status] ?? "neutral"} className="capitalize">{STATUS_LABELS[status] ?? status}</Badge>;
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
@@ -125,9 +157,9 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 
 export function Panel({ title, action, children, className }: { title?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx("rounded-2xl border border-line bg-white", className)}>
+    <section className={cx("rounded-2xl border border-line bg-white shadow-xs transition-shadow hover:shadow-sm", className)}>
       {title ? (
-        <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-3.5">
           <h2 className="text-base font-bold">{title}</h2>
           {action}
         </header>
@@ -137,11 +169,23 @@ export function Panel({ title, action, children, className }: { title?: string; 
   );
 }
 
+export function Skeleton({ className = "h-4 w-full" }: { className?: string }) {
+  return <div aria-hidden="true" className={cx("animate-pulse rounded-lg bg-mist", className)} />;
+}
+
 export function LoadingBlock({ label = "Loading" }: { label?: string }) {
   return (
-    <div className="flex items-center justify-center gap-3 py-16 text-ink-soft" aria-busy="true">
-      <Spinner className="h-5 w-5 text-brand-700" />
-      <span className="text-sm">{label}...</span>
+    <div className="space-y-4 py-6" aria-busy="true" aria-label={label}>
+      <div className="flex items-center gap-2 text-sm text-ink-soft">
+        <Spinner className="h-4 w-4 text-brand-700" />
+        <span>{label}...</span>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Skeleton className="h-24 rounded-2xl" />
+        <Skeleton className="h-24 rounded-2xl" />
+        <Skeleton className="h-24 rounded-2xl" />
+      </div>
+      <Skeleton className="h-40 rounded-2xl" />
     </div>
   );
 }

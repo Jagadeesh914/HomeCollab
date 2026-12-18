@@ -1,0 +1,22 @@
+flowchart LR
+  Visitor((Visitor / Unauthenticated))
+  Requester((Entrepreneur as Requester))
+  Partner((Entrepreneur as Partner))
+
+  Visitor --> UC1(["View Landing Page"])
+  Visitor --> UC2(["Register Account (Redirect /app/profile)"])
+  Visitor --> UC3(["Sign In / Sign Out"])
+  Visitor --> UC4(["Verify Email / Forgot & Reset Password"])
+
+  Requester --> UC5(["Create Excess Order E = max(0, D - C)"])
+  Requester --> UC6(["Generate Single-Partner Recommendations"])
+  Requester --> UC7(["Inspect Why This Match? Factor Breakdown"])
+  Requester --> UC8(["Plan & Dispatch Multi-Partner Split"])
+  Requester --> UC9(["Reassign Rejected / Remaining Units"])
+  Requester --> UC10(["Confirm Completion & Submit Bilateral Rating"])
+
+  Partner --> UC11(["Manage 6-Section Profile, Skills & IST Hours"])
+  Partner --> UC12(["Set Total / Committed Capacity & Privacy City/GPS"])
+  Partner --> UC13(["View Unread Notifications & Mark Read"])
+  Partner --> UC14(["Accept / Reject / Start Work (in_progress) / Withdraw"])
+  Partner --> UC15(["View Live Analytics & Dashboard KPIs"])

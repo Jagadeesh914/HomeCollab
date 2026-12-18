@@ -73,13 +73,47 @@ export const createOrderSchema = z
   })
   .strict();
 
+export const verifyEmailSchema = z.object({ token: z.string().trim().min(10).max(256) }).strict();
+
+export const resendVerificationSchema = z.object({ email: email.optional() }).strict();
+
+export const forgotPasswordSchema = z.object({ email }).strict();
+
+export const resetPasswordSchema = z
+  .object({
+    token: z.string().trim().min(10).max(256),
+    password: z.string().min(8, "Use at least 8 characters").max(128),
+  })
+  .strict();
+
 export const sendRequestSchema = z
   .object({
     partnerId: z.string().uuid(),
     runId: z.string().uuid(),
     message: z.string().trim().max(500).default(""),
+    quantityUnits: z.number().int().min(1).max(100_000).optional(),
   })
   .strict();
+
+export const allocateSplitSchema = z
+  .object({
+    runId: z.string().uuid(),
+    message: z.string().trim().max(500).default(""),
+    allocations: z
+      .array(
+        z
+          .object({
+            partnerId: z.string().uuid(),
+            quantityUnits: z.number().int().min(1).max(100_000),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(20),
+  })
+  .strict();
+
+export const reassignSchema = z.object({ message: z.string().trim().max(500).default("") }).strict();
 
 export const ratingSchema = z
   .object({

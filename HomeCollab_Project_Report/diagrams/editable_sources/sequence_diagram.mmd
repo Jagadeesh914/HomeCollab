@@ -1,0 +1,27 @@
+sequenceDiagram
+  actor R as Requester Browser
+  actor P as Partner Browser
+  participant API as Express API & Services
+  participant ME as Matching Engine
+  participant DB as PostgreSQL / MemoryRepo
+  participant NS as NotificationService
+
+  R->>API: POST /api/orders (demand, ownCapacity, skills)
+  API->>DB: Save Order (excess = D - C)
+  R->>API: POST /api/orders/:id/recommendations (or split-plan)
+  API->>DB: Load bounding-box isSynthetic candidates + ratings
+  API->>ME: matchCollaborators() / planOrderSplit()
+  ME-->>API: Ranked list + contributions C_k,i + explanations
+  API->>DB: Persist recommendation_runs snapshot
+  API-->>R: 201 Ranked candidates / Split plan
+  R->>API: POST /api/orders/:id/requests (or /allocations)
+  API->>DB: Tx Insert pending collaboration_request
+  API->>NS: Notify Partner (incoming_request)
+  P->>API: POST /api/collaborations/:id/accept
+  API->>DB: Tx Row-lock order+partner, reserve committedUnits
+  API->>NS: Notify Requester (request_accepted)
+  P->>API: POST /api/collaborations/:id/start
+  API->>DB: Update status = in_progress, startedAt
+  R->>API: POST /api/collaborations/:id/complete
+  API->>DB: Free committedUnits, set order fulfilled if 100% done
+  R->>API: POST /api/collaborations/:id/ratings (1-5 stars)

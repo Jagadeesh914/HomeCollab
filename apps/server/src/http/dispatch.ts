@@ -1,6 +1,6 @@
 import { ZodError } from "zod";
 import { RateLimiter } from "../auth/rateLimit";
-import { verifyToken } from "../auth/token";
+import { verifyToken, type TokenPayload } from "../auth/token";
 import { AppError, tooManyRequests, unauthenticated } from "../domain/errors";
 import { clearSessionCookie, parseCookies, SESSION_COOKIE, sessionCookie } from "./cookies";
 import type { ApiRequest, ApiResponse, Route } from "./types";
@@ -14,6 +14,7 @@ export interface DispatcherOptions {
   allowedOrigins: string[];
   secureCookies: boolean;
   authAttemptsPerMinute?: number;
+  verifySession?: (claims: TokenPayload) => Promise<boolean>;
   logError?: (err: unknown) => void;
 }
 
@@ -95,7 +96,10 @@ export function createDispatcher(opts: DispatcherOptions) {
 
       const cookies = parseCookies(req.headers["cookie"]);
       const bearer = req.headers["authorization"]?.startsWith("Bearer ") ? req.headers["authorization"].slice(7) : undefined;
-      const claims = verifyToken(cookies[SESSION_COOKIE] ?? bearer, opts.jwtSecret, nowMs);
+      let claims = verifyToken(cookies[SESSION_COOKIE] ?? bearer, opts.jwtSecret, nowMs);
+      if (claims && opts.verifySession && !(await opts.verifySession(claims))) {
+        claims = null;
+      }
       if (route.auth && !claims) throw unauthenticated();
 
       const match = route.regex.exec(req.path)!;

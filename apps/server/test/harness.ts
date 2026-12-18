@@ -1,3 +1,4 @@
+import { createMailer, type EmailMessage } from "../src/auth/mailer";
 import { MemoryRepo } from "../src/domain/memoryRepo";
 import { createServices, type Actor, type Services } from "../src/services";
 
@@ -10,20 +11,24 @@ export const GUNTUR = { lat: 16.3067, lng: 80.4365 };
 export interface Harness {
   repo: MemoryRepo;
   services: Services;
+  outbox: EmailMessage[];
   setNow(d: Date): void;
   now(): Date;
 }
 
 export function createHarness(): Harness {
   const repo = new MemoryRepo();
+  const outbox: EmailMessage[] = [];
   let current = NOW;
   const services = createServices({
     repo,
     clock: () => current,
     jwtSecret: "test-secret-test-secret-test-secret-123",
     tokenTtlSeconds: 3600,
+    mailer: createMailer({ nodeEnv: "test", log: () => {}, devOutbox: outbox }),
+    appUrl: "http://localhost:5173",
   });
-  return { repo, services, setNow: (d) => (current = d), now: () => current };
+  return { repo, services, outbox, setNow: (d) => (current = d), now: () => current };
 }
 
 export interface MakeUserOptions {

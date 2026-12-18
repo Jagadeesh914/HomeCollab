@@ -1,0 +1,350 @@
+=== HOMECOLLAB TEST & BENCHMARK EXECUTION EVIDENCE ===
+Timestamp: 2026-12-17T21:43:15+05:30
+Working Directory: /Users/jagadeesh/Downloads/homecollab 2
+Node Version: v26.15.0
+npm Version: 11.21.3
+
+--- 1. npm run typecheck ---
+
+> homecollab@0.1.0 typecheck
+> npm run typecheck --workspaces --if-present
+
+
+> @homecollab/matching-engine@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @homecollab/shared@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @homecollab/server@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+> @homecollab/web@0.1.0 typecheck
+> tsc -p tsconfig.json
+
+
+--- 2. npm test -w @homecollab/matching-engine ---
+
+> @homecollab/matching-engine@0.1.0 test
+> tsx --test "test/**/*.test.ts"
+
+▶ baseline methods (paper Section 6.2)
+  ✔ all methods rank exactly the same feasible set as the engine (3.4425ms)
+  ✔ nearest puts the closest candidate first (0.126292ms)
+  ✔ skill-only puts a full-skill candidate first (ties broken deterministically) (0.118958ms)
+  ✔ random-eligible is reproducible for a seed and independent of input order (0.146333ms)
+  ✔ returns an empty list when no collaboration is needed (0.050834ms)
+  ✔ seeded PRNG is deterministic and within [0,1) (0.054291ms)
+✔ baseline methods (paper Section 6.2) (4.579125ms)
+▶ matchCollaborators (Algorithm 1, single-partner)
+  ✔ returns COLLABORATION_NOT_REQUIRED when D <= C (0.8125ms)
+  ✔ returns NO_SUITABLE_COLLABORATOR with reasons when nobody is feasible (0.239042ms)
+  ✔ returns NO_SUITABLE_COLLABORATOR for an empty candidate list (0.0705ms)
+  ✔ computes M_i = sum of weighted factors (hand-calculated example) (0.337625ms)
+  ✔ ranks feasible candidates with larger available capacity higher when other factors are equal (0.530791ms)
+  ✔ contributions sum to the score and explanation shares sum to 1 (0.162125ms)
+  ✔ ranks in descending score order with ranks 1..n (0.166333ms)
+  ✔ is independent of input order (deterministic ranking) (4.756334ms)
+  ✔ breaks exact ties deterministically (0.158958ms)
+  ✔ topK limits the ranked list but diagnostics still count everyone (0.120458ms)
+  ✔ keeps rejected candidates with their reasons (0.077375ms)
+  ✔ explanation: summary, strongest/weakest and capacity flag only under partial capacity (0.187ms)
+  ✔ does not mutate its inputs (0.060417ms)
+✔ matchCollaborators (Algorithm 1, single-partner) (8.501375ms)
+▶ input validation
+  ✔ rejects invalid requirements with every issue listed (0.085583ms)
+  ✔ rejects out-of-range candidate values and duplicate IDs (0.769833ms)
+  ✔ validates custom config (0.076125ms)
+✔ input validation (1.092292ms)
+▶ Top-1 and Top-3 evaluation framework
+  ✔ handles zero evaluated scenarios cleanly (0.732042ms)
+  ✔ scores correct Top-1, Top-3-only, incorrect ranking, ties, and no-match accurately (1.700625ms)
+  ✔ produces deterministic, reproducible results across runs and baselines (2.644ms)
+  ✔ rejects invalid evaluation datasets (0.348583ms)
+✔ Top-1 and Top-3 evaluation framework (6.069041ms)
+▶ paper weights (Table 2)
+  ✔ sum to exactly 1 and match the paper (0.661291ms)
+  ✔ config rejects weights that do not sum to 1 (0.273167ms)
+  ✔ config rejects out-of-range feasibility values (0.059625ms)
+✔ paper weights (Table 2) (1.550667ms)
+▶ factor scores (Eqs. 4-7)
+  ✔ skill: fraction of required skills, case/space-insensitive (0.188292ms)
+  ✔ capacity: headroom-aware score in [0, 1] across partial and full coverage (0.102708ms)
+  ✔ location: max(0, 1 - d/dmax) (0.051917ms)
+  ✔ availability: min(T_overlap/T_req, 1) (0.044375ms)
+✔ factor scores (Eqs. 4-7) (0.513791ms)
+▶ geo and time helpers
+  ✔ haversine: one degree of latitude is about 111.19 km (0.092334ms)
+  ✔ overlap clips to the window and counts overlapping intervals once (0.094708ms)
+✔ geo and time helpers (0.279ms)
+▶ reliability and experience helpers
+  ✔ smoothed reliability: cold start returns the prior mean (0.089959ms)
+  ✔ one 5-star rating is pulled toward the prior (0.033334ms)
+  ✔ many consistent ratings outweigh the prior; experienced beats newcomer (0.049083ms)
+  ✔ aggregate form matches the list form (0.0625ms)
+  ✔ rejects ratings outside 1-5 (0.038084ms)
+  ✔ experience: 0 -> 0, saturation -> 1, 20 orders -> about 0.774 (0.041166ms)
+✔ reliability and experience helpers (0.415334ms)
+▶ feasibility filtering (Eqs. 2-3)
+  ✔ accepts a candidate that satisfies every constraint (0.863584ms)
+  ✔ CAPACITY: below excess fails, exactly equal passes (0.143666ms)
+  ✔ WORKLOAD: above the maximum ratio fails (0.059667ms)
+  ✔ SKILLS: coverage below the minimum fails (0.057708ms)
+  ✔ AVAILABILITY: too little of the window fails (and reports preparation time too when short) (0.062083ms)
+  ✔ PREPARATION_TIME: enough window share but fewer hours than the work needs (0.055041ms)
+  ✔ LOCATION: beyond d_max fails (0.056167ms)
+  ✔ SELF: the requester is never their own partner (0.061375ms)
+  ✔ reports every failing constraint, not just the first (0.084791ms)
+✔ feasibility filtering (Eqs. 2-3) (2.134625ms)
+▶ paper scenarios (behavioural checks)
+  ✔ S1 low demand with several feasible candidates: all ranked (5.401ms)
+  ✔ S2 moderate demand: the best overall candidate is first (0.250708ms)
+  ✔ S3 high demand with limited feasible candidates: only the one with enough capacity (0.477792ms)
+  ✔ S4 extreme demand: no feasible candidate, no forced recommendation (0.096416ms)
+  ✔ S5 similar location, different capacity: larger capacity ranks higher (partial and full coverage) (0.195083ms)
+  ✔ S6 strong candidate unavailable: excluded before ranking, weaker feasible one recommended (0.089791ms)
+  ✔ S7 nearby overloaded vs farther feasible: feasibility comes before ranking (0.118917ms)
+✔ paper scenarios (behavioural checks) (7.421166ms)
+▶ planOrderSplit (multi-partner allocation)
+  ✔ returns COLLABORATION_NOT_REQUIRED when target or excess is 0 (0.792167ms)
+  ✔ allocates across one, two, or three partners in deterministic ranking order without exceeding capacity (3.315125ms)
+  ✔ reports PARTIAL_ALLOCATION with shortfallReason when combined capacity is insufficient (0.216833ms)
+  ✔ excludes ineligible candidates (skills, availability, location, workload, zero capacity, excluded IDs) (0.214125ms)
+  ✔ supports reallocating remaining units via targetUnits (0.088375ms)
+  ✔ returns NO_SUITABLE_COLLABORATOR when no candidates qualify (0.067542ms)
+  ✔ validates targetUnits and minSplitUnits (0.250708ms)
+✔ planOrderSplit (multi-partner allocation) (5.708917ms)
+ℹ tests 64
+ℹ suites 11
+ℹ pass 64
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 182.373209
+
+--- 3. npm test -w @homecollab/server ---
+
+> @homecollab/server@0.1.0 test
+> tsx --test "test/**/*.test.ts"
+
+▶ password hashing (scrypt)
+  ✔ verifies the right password and rejects wrong ones (177.698ms)
+  ✔ uses a fresh salt each time (76.897042ms)
+✔ password hashing (scrypt) (255.783ms)
+▶ signed tokens
+  ✔ round-trips claims (0.385292ms)
+  ✔ rejects expired, tampered and wrong-secret tokens (0.115292ms)
+✔ signed tokens (0.614625ms)
+▶ rate limiter
+  ✔ blocks after the maximum within a window and recovers afterwards (0.127375ms)
+✔ rate limiter (0.176792ms)
+▶ AuthService
+  ✔ registers, normalises email, and logs in (79.508375ms)
+  ✔ rejects duplicate emails (41.263875ms)
+  ✔ gives the same generic error for unknown email and wrong password (112.554209ms)
+  ✔ never stores the plain password (38.750167ms)
+  ✔ verifies email with hashed one-time token, rejects invalid/expired/reused tokens, and supports resend (39.9625ms)
+  ✔ resets password with hashed one-time token, invalidates old sessions, and rejects invalid/expired/reused tokens (261.957208ms)
+✔ AuthService (574.72225ms)
+▶ expandWeeklySlots
+  ✔ converts local (IST) weekly slots into UTC intervals inside the window (1.082292ms)
+  ✔ ignores other weekdays and clips to the window (0.086083ms)
+  ✔ covers every day of a multi-day window (0.151459ms)
+  ✔ returns nothing without slots or with an empty window (0.049209ms)
+  ✔ localWeekday: 2026-12-08 is a Tuesday (Monday = 0); IST can roll the day over (0.050625ms)
+✔ expandWeeklySlots (2.777917ms)
+▶ loadConfig
+  ✔ uses safe development defaults and warns about a missing JWT secret (2.008084ms)
+  ✔ refuses to start in production without a strong JWT secret (0.282542ms)
+  ✔ production enables secure cookies by default and honours overrides (0.112375ms)
+  ✔ parses origins and rejects invalid values (3.742916ms)
+✔ loadConfig (6.884ms)
+▶ .env loading
+  ✔ parses comments, blanks, quotes and values containing '=' (1.601417ms)
+  ✔ finds the nearest .env in parent folders and never overrides real variables (1.86525ms)
+  ✔ returns null when there is no .env (0.903375ms)
+✔ .env loading (5.086542ms)
+▶ express adapter helpers
+  ✔ toApiRequest lower-cases headers, flattens query values and strips the query string (1.808208ms)
+  ✔ sendApiResponse writes headers, status and JSON (or ends for empty bodies) (0.186292ms)
+✔ express adapter helpers (3.058416ms)
+▶ profiles
+  ✔ returns free capacity, workload ratio and cold-start reliability (53.514625ms)
+  ✔ rejects committed units above capacity (also when lowering capacity) (51.835666ms)
+  ✔ normalises skills and rejects overlapping availability (53.14425ms)
+✔ profiles (159.344375ms)
+▶ orders
+  ✔ computes the excess workload E = max(0, D - C) (38.897875ms)
+  ✔ defaults own capacity to the requester's free capacity (37.901084ms)
+  ✔ refuses an order that needs no collaboration (37.125083ms)
+  ✔ validates the time window (38.593125ms)
+  ✔ hides other users' orders (404, not 403) (88.32425ms)
+  ✔ cancels an open order and its pending requests (80.284291ms)
+✔ orders (321.884417ms)
+▶ recommendations (matching engine integration)
+  ✔ ranks feasible partners, excludes infeasible ones, and logs the run (266.942667ms)
+  ✔ reports NO_SUITABLE_COLLABORATOR instead of forcing a poor match (74.433375ms)
+  ✔ never recommends the requester or entrepreneurs who opted out (69.80375ms)
+  ✔ an experienced, well-rated partner outranks an unrated newcomer of equal fit (106.612542ms)
+  ✔ capacity headroom influences ranking when other factors are equal and breakdowns match (105.061125ms)
+✔ recommendations (matching engine integration) (623.145375ms)
+▶ collaboration lifecycle
+  ✔ sends a request only to a recommended partner from a run of this order (134.35325ms)
+  ✔ records score, rank and distance at request time and blocks duplicates (101.168541ms)
+  ✔ accept: reserves capacity, matches the order, cancels other pending requests (101.936333ms)
+  ✔ accept fails without enough free capacity and changes nothing (102.029875ms)
+  ✔ reject: only the invited partner, only while pending (101.50925ms)
+  ✔ complete frees capacity, fulfils the order and enables one rating per side (102.07475ms)
+  ✔ a partner who withdraws after accepting loses reliability and the order reopens (102.694708ms)
+  ✔ a pending request can be cancelled by the requester but not by the partner (101.775208ms)
+  ✔ lists by role and hides collaborations from non-parties (104.966625ms)
+✔ collaboration lifecycle (952.975125ms)
+▶ analytics (paper Eqs. 14-16 from real records)
+  ✔ computes acceptance rate, average distance and matching time (103.792458ms)
+✔ analytics (paper Eqs. 14-16 from real records) (103.901791ms)
+▶ multi-partner order splitting, reassignment, and concurrency
+  ✔ splits an order across multiple partners, prevents early fulfillment, and completes only when all units finish (136.990292ms)
+  ✔ handles rejection and reassigns only remaining units while preserving rejection history (134.843458ms)
+  ✔ prevents concurrent accepts from over-allocating an order or overbooking partner capacity (169.923417ms)
+  ✔ supports accepted -> in_progress -> completed, enriched recommendations, completionRate, and synthetic demo isolation (68.09725ms)
+✔ multi-partner order splitting, reassignment, and concurrency (510.093875ms)
+▶ HTTP layer
+  ✔ health check with security headers (3.748ms)
+  ✔ 404 for unknown routes and 405 with Allow for wrong methods (0.600375ms)
+  ✔ register sets an HttpOnly SameSite cookie; /me works with it and fails without (64.161917ms)
+  ✔ adds Secure to the cookie when configured (production) (39.258125ms)
+  ✔ never returns password hashes or other secrets (37.834667ms)
+  ✔ returns field-level validation errors and rejects unknown fields (0.93075ms)
+  ✔ returns 409 for a duplicate email (38.077125ms)
+  ✔ blocks cross-origin state-changing requests but allows listed and same-host origins (118.206ms)
+  ✔ rate-limits repeated sign-in attempts per IP (232.549958ms)
+  ✔ hides internal errors behind a generic 500 (0.46175ms)
+  ✔ rejects malformed ids with 404 and other users' orders with 404 (76.993375ms)
+  ✔ full journey over HTTP: profile -> order -> recommendations -> request -> accept -> complete -> rate -> analytics (79.760042ms)
+  ✔ email verification, password reset session invalidation, and rate limiting over HTTP (73.160458ms)
+  ✔ multi-partner split-plan, allocations, and reassign endpoints over HTTP (142.77275ms)
+  ✔ delivers user-scoped notifications, supports marking read, and handles POST /api/collaborations/:id/start (106.234625ms)
+✔ HTTP layer (1016.620375ms)
+▶ database migrations
+  ✔ detects explicit -- migrate: no-transaction directive safely (0.465083ms)
+  ✔ runs transactional and non-transactional migrations in sorted order and skips applied ones (1.625084ms)
+  ✔ does not record failed non-transactional migrations and rolls back failed transactional ones (2.487833ms)
+  ✔ ships actual repo migrations cleanly split around the enum change (1.447583ms)
+✔ database migrations (6.845ms)
+▶ Repo contract: MemoryRepo
+  ✔ creates users with profiles and enforces unique e-mail without leaving partial data (3.821083ms)
+  ✔ updates a profile and stamps updatedAt (0.170625ms)
+  ✔ replaces skills and availability (1.421625ms)
+  ✔ lists candidate bundles inside the box, open to collaboration, excluding the requester (0.348708ms)
+  ✔ stores orders with skills; lists newest first; updates status (0.606583ms)
+  ✔ stores recommendation runs and reports the average duration (0.319959ms)
+  ✔ updates user verification and sessionVersion, and enforces one-time unexpired auth tokens (0.238959ms)
+  ✔ enforces one live/completed allocation per partner and supports multiple distinct partners on an order (0.700958ms)
+  ✔ lists requests by order and by role, newest first (0.248375ms)
+  ✔ keeps one rating per rater and computes reliability aggregates (withdrawals count as 1 star) (0.663291ms)
+  ✔ rolls back every change made inside a failed transaction (0.261041ms)
+  ✔ deleting users by e-mail suffix cascades to everything they own (0.495667ms)
+✔ Repo contract: MemoryRepo (10.66325ms)
+﹣ Repo contract: DrizzleRepo (PostgreSQL) (0.035042ms) # set TEST_DATABASE_URL to run against PostgreSQL
+▶ synthetic seed data
+  ✔ nextWindow returns the next Tuesday 09:00-19:00 IST (0.536125ms)
+  ✔ everything is labeled synthetic and uses the reserved .test domain (42.49525ms)
+  ✔ is deterministic for a seed and idempotent when re-run (76.32025ms)
+  ✔ demo accounts can sign in (157.396292ms)
+  ✔ demo walkthrough: scenario 1 recommends several partners including the demo partners; 2 finds none; 3 finds many (83.108959ms)
+✔ synthetic seed data (360.768958ms)
+ℹ tests 89
+ℹ suites 19
+ℹ pass 89
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2872.875791
+
+--- 4. npm run evaluate ---
+
+> homecollab@0.1.0 evaluate
+> tsx packages/matching-engine/src/evalCli.ts
+
+HomeCollab Synthetic Benchmark Evaluation (20 curated scenarios)
+NOTE: These are synthetic benchmark measurements, NOT the paper's historical 82% / 90% prototype results.
+
+proposed         | Scenarios: 20 | Top-1: 20/20 (100.0%) | Top-3: 20/20 (100.0%)
+skill-only       | Scenarios: 20 | Top-1: 18/20 (90.0%) | Top-3: 20/20 (100.0%)
+nearest          | Scenarios: 20 | Top-1: 17/20 (85.0%) | Top-3: 20/20 (100.0%)
+random-eligible  | Scenarios: 20 | Top-1: 11/20 (55.0%) | Top-3: 20/20 (100.0%)
+
+Scenario-level results (proposed):
+  B01 [normal] TOP1 | status=RECOMMENDED | top3=[lakshmi, partial-near, far-peer] | expected=[lakshmi]
+  B02 [capacity] TOP1 | status=RECOMMENDED | top3=[comfortable-headroom, mid-headroom, tight-fit] | expected=[comfortable-headroom]
+  B03 [normal] TOP1 | status=RECOMMENDED | top3=[feasible-baker] | expected=[feasible-baker]
+  B04 [skill] TOP1 | status=RECOMMENDED | top3=[balanced-local, mid-peer, distant-unreliable] | expected=[balanced-local]
+  B05 [availability] TOP1 | status=RECOMMENDED | top3=[all-day, short-window] | expected=[all-day]
+  B06 [location] TOP1 | status=RECOMMENDED | top3=[next-door, across-town] | expected=[next-door]
+  B07 [reliability] TOP1 | status=RECOMMENDED | top3=[veteran, newcomer, low-rated] | expected=[veteran]
+  B08 [capacity] TOP1 | status=RECOMMENDED | top3=[large-kitchen] | expected=[large-kitchen]
+  B09 [normal] TOP1 | status=RECOMMENDED | top3=[anitha] | expected=[anitha]
+  B10 [tie] TOP1 | status=RECOMMENDED | top3=[twin-b, twin-a, weaker] | expected=[twin-a, twin-b]
+  B11 [capacity] TOP1 | status=RECOMMENDED | top3=[spare-cap, barely-free] | expected=[spare-cap]
+  B12 [skill] TOP1 | status=RECOMMENDED | top3=[tiffin-local, mid-other-1, mid-other-2] | expected=[tiffin-local]
+  B13 [availability] TOP1 | status=RECOMMENDED | top3=[enough-prep] | expected=[enough-prep]
+  B14 [normal] TOP1 | status=RECOMMENDED | top3=[choco-star, far-good, tight-unrated] | expected=[choco-star]
+  B15 [tie] TOP1 | status=RECOMMENDED | top3=[spec-b, spec-a, bare-min] | expected=[spec-a, spec-b]
+  B16 [location] TOP1 | status=RECOMMENDED | top3=[local-available, edge-distance] | expected=[local-available]
+  B17 [reliability] TOP1 | status=RECOMMENDED | top3=[seasoned, fresh] | expected=[seasoned]
+  B18 [no_match] TOP1 | status=NO_SUITABLE_COLLABORATOR | top3=[] | expected=[NO_MATCH]
+  B19 [no_match] TOP1 | status=NO_SUITABLE_COLLABORATOR | top3=[] | expected=[NO_MATCH]
+  B20 [no_match] TOP1 | status=NO_SUITABLE_COLLABORATOR | top3=[] | expected=[NO_MATCH]
+
+--- 5. BASE_URL=http://localhost:4001 npm run e2e ---
+
+> homecollab@0.1.0 e2e
+> tsx --test e2e/journey.e2e.ts
+
+▶ end-to-end journeys
+  ✔ redirects visitors who are not signed in away from the app (614.800917ms)
+  ✔ shows field-level errors on bad/duplicate registration, redirects new users to /app/profile, and keeps session (977.274625ms)
+  ✔ full collaboration: order -> recommendations -> request -> accept -> complete -> rate -> analytics (6283.428917ms)
+  ✔ multi-partner order splitting and forgot/verify auth pages work end-to-end (911.892375ms)
+  ✔ verifies notifications, Start work (in_progress), 6-section profile, demo banner, dashboard, and mobile layout without console errors (1693.564667ms)
+✔ end-to-end journeys (11018.906166ms)
+ℹ tests 5
+ℹ suites 1
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11392.428917
+
+--- 6. npm audit --omit=dev ---
+found 0 vulnerabilities
+
+--- 7. npm audit (full) ---
+# npm audit report
+
+esbuild  <=0.24.2
+Severity: moderate
+esbuild enables any website to send any requests to the development server and read the response - https://github.com/advisories/GHSA-67mh-4wv8-2f99
+fix available via `npm audit fix --force`
+Will install drizzle-kit@0.18.1, which is a breaking change
+node_modules/@esbuild-kit/core-utils/node_modules/esbuild
+  @esbuild-kit/core-utils  *
+  Depends on vulnerable versions of esbuild
+  node_modules/@esbuild-kit/core-utils
+    @esbuild-kit/esm-loader  *
+    Depends on vulnerable versions of @esbuild-kit/core-utils
+    node_modules/@esbuild-kit/esm-loader
+      drizzle-kit  0.19.0 - 1.0.0-beta.1-fd8bfcc
+      Depends on vulnerable versions of @esbuild-kit/esm-loader
+      node_modules/drizzle-kit
+
+4 moderate severity vulnerabilities
+
+To address all issues (including breaking changes), run:
+  npm audit fix --force

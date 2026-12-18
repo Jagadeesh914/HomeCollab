@@ -12,6 +12,10 @@ const schema = z.object({
   COOKIE_SECURE: z.enum(["true", "false"]).optional(),
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
   WEB_DIST: z.string().optional(),
+  APP_URL: z.string().optional(),
+  EMAIL_WEBHOOK_URL: z.string().optional(),
+  EMAIL_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
 });
 
 export interface AppConfig {
@@ -24,6 +28,10 @@ export interface AppConfig {
   secureCookies: boolean;
   trustProxy: boolean;
   webDist: string;
+  appUrl: string;
+  emailWebhookUrl: string | undefined;
+  emailApiKey: string | undefined;
+  emailFrom: string;
   warnings: string[];
 }
 
@@ -43,16 +51,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
     jwtSecret = randomBytes(32).toString("hex");
     warnings.push("JWT_SECRET is missing or shorter than 32 characters; using a temporary secret (everyone is signed out on each restart).");
   }
+  const allowedOrigins = e.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean);
+  const appUrl = (e.APP_URL?.trim() || allowedOrigins[0] || `http://localhost:${e.PORT}`).replace(/\/+$/, "");
+  const emailWebhookUrl = e.EMAIL_WEBHOOK_URL?.trim() || undefined;
+  if (production && !emailWebhookUrl) {
+    warnings.push("EMAIL_WEBHOOK_URL is not set; email verification and password reset emails will not be delivered externally.");
+  }
+
   return {
     nodeEnv: e.NODE_ENV,
     port: e.PORT,
     databaseUrl: e.DATABASE_URL,
     jwtSecret,
     tokenTtlSeconds: e.TOKEN_TTL_SECONDS,
-    allowedOrigins: e.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean),
+    allowedOrigins,
     secureCookies: e.COOKIE_SECURE ? e.COOKIE_SECURE === "true" : production,
     trustProxy: e.TRUST_PROXY === "true",
     webDist: path.resolve(cwd, e.WEB_DIST ?? "../web/dist"),
+    appUrl,
+    emailWebhookUrl,
+    emailApiKey: e.EMAIL_API_KEY?.trim() || undefined,
+    emailFrom: e.EMAIL_FROM?.trim() || "no-reply@homecollab.local",
     warnings,
   };
 }

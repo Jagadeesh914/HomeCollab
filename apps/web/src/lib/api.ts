@@ -1,5 +1,6 @@
 import type {
-  AnalyticsDto, AvailabilitySlotDto, CollaborationDto, MeDto, OrderDto, ProfileDto, RecommendationRunDto, ApiErrorBody,
+  AnalyticsDto, AuthNoticeDto, AvailabilitySlotDto, CollaborationDto, MeDto, NotificationDto,
+  OrderDto, ProfileDto, RecommendationRunDto, SplitPlanDto, ApiErrorBody,
 } from "@homecollab/shared";
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
@@ -66,6 +67,10 @@ export const api = {
   login: (email: string, password: string) => request<{ me: MeDto }>("POST", "/auth/login", { email, password }),
   logout: () => request<void>("POST", "/auth/logout"),
   me: () => request<{ me: MeDto }>("GET", "/auth/me"),
+  verifyEmail: (token: string) => request<{ verified: boolean }>("POST", "/auth/verify-email", { token }),
+  resendVerification: (email?: string) => request<AuthNoticeDto>("POST", "/auth/resend-verification", email ? { email } : {}),
+  forgotPassword: (email: string) => request<AuthNoticeDto>("POST", "/auth/forgot-password", { email }),
+  resetPassword: (token: string, password: string) => request<{ message: string }>("POST", "/auth/reset-password", { token, password }),
 
   profile: () => request<{ profile: ProfileDto }>("GET", "/profile"),
   updateProfile: (p: ProfilePatch) => request<{ profile: ProfileDto }>("PATCH", "/profile", p),
@@ -80,13 +85,22 @@ export const api = {
   cancelOrder: (id: string) => request<{ order: OrderDto }>("POST", `/orders/${id}/cancel`),
   runRecommendations: (id: string) => request<{ run: RecommendationRunDto }>("POST", `/orders/${id}/recommendations`),
   latestRecommendations: (id: string) => request<{ run: RecommendationRunDto }>("GET", `/orders/${id}/recommendations/latest`),
-  sendRequest: (orderId: string, b: { partnerId: string; runId: string; message: string }) =>
+  planSplit: (id: string) => request<{ plan: SplitPlanDto }>("POST", `/orders/${id}/split-plan`),
+  allocateSplit: (id: string, b: { runId: string; message: string; allocations: Array<{ partnerId: string; quantityUnits: number }> }) =>
+    request<{ collaborations: CollaborationDto[] }>("POST", `/orders/${id}/allocations`, b),
+  reassignOrder: (id: string, message = "") =>
+    request<{ plan: SplitPlanDto; created: CollaborationDto[] }>("POST", `/orders/${id}/reassign`, { message }),
+  sendRequest: (orderId: string, b: { partnerId: string; runId: string; message: string; quantityUnits?: number }) =>
     request<{ collaboration: CollaborationDto }>("POST", `/orders/${orderId}/requests`, b),
 
   collaborations: (role: "requester" | "partner" | "all" = "all") => request<{ collaborations: CollaborationDto[] }>("GET", `/collaborations?role=${role}`),
-  collabAction: (id: string, action: "accept" | "reject" | "cancel" | "complete") =>
+  collabAction: (id: string, action: "accept" | "reject" | "start" | "cancel" | "complete") =>
     request<{ collaboration: CollaborationDto }>("POST", `/collaborations/${id}/${action}`),
   rate: (id: string, stars: number, comment: string) => request<{ collaboration: CollaborationDto }>("POST", `/collaborations/${id}/ratings`, { stars, comment }),
+
+  notifications: () => request<{ notifications: NotificationDto[]; unreadCount: number }>("GET", "/notifications"),
+  markNotificationRead: (id: string) => request<{ notification: NotificationDto }>("POST", `/notifications/${id}/read`),
+  markAllNotificationsRead: () => request<{ markedRead: number }>("POST", "/notifications/read-all"),
 
   analytics: () => request<{ analytics: AnalyticsDto }>("GET", "/analytics/summary"),
 };
