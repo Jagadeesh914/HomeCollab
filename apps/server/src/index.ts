@@ -13,7 +13,7 @@ async function main() {
   for (const w of config.warnings) console.warn(`[config] ${w}`);
 
   let repo: Repo;
-  let shutdown: () => Promise<void> = async () => {};
+  let shutdown: () => Promise<void> = async () => { };
 
   if (memory) {
     const mem = new MemoryRepo();
@@ -35,7 +35,12 @@ async function main() {
   }
 
   const { dispatch } = createApi(repo, config);
-  const app = createExpressApp({ dispatch, webDist: config.webDist, trustProxy: config.trustProxy });
+  const app = createExpressApp({
+    dispatch,
+    webDist: config.webDist,
+    trustProxy: config.trustProxy,
+    allowedOrigins: config.allowedOrigins,
+  });
   const server = app.listen(config.port, () => {
     console.log(`HomeCollab API listening on http://localhost:${config.port}  (${config.nodeEnv}${memory ? ", in-memory" : ""})`);
   });

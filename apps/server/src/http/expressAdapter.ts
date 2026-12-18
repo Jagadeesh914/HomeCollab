@@ -6,15 +6,43 @@ import type { Dispatch } from "./dispatch";
 
 export interface ExpressOptions {
   dispatch: Dispatch;
-  /** Built web app (apps/web/dist). When present it is served with an SPA fallback. */
   webDist?: string;
   trustProxy?: boolean;
+  allowedOrigins: string[];
 }
 
-export function createExpressApp({ dispatch, webDist, trustProxy }: ExpressOptions): Express {
+export function createExpressApp({
+  dispatch,
+  webDist,
+  trustProxy,
+  allowedOrigins,
+}: ExpressOptions): Express {
   const app = express();
   app.disable("x-powered-by");
   if (trustProxy) app.set("trust proxy", 1);
+  app.use("/api", (req, res, next) => {
+    const origin = req.headers.origin;
+
+    if (origin && allowedOrigins.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Access-Control-Allow-Credentials", "true");
+      res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        req.headers["access-control-request-headers"] ?? "Content-Type, Authorization"
+      );
+      res.setHeader("Vary", "Origin");
+    }
+
+    if (req.method === "OPTIONS") {
+      if (!origin || !allowedOrigins.includes(origin)) {
+        return res.sendStatus(403);
+      }
+      return res.sendStatus(204);
+    }
+
+    next();
+  });
 
   app.use("/api", express.json({ limit: "100kb" }));
 
