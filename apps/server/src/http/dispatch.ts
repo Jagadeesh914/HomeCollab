@@ -2,7 +2,7 @@ import { ZodError } from "zod";
 import { RateLimiter } from "../auth/rateLimit";
 import { verifyToken, type TokenPayload } from "../auth/token";
 import { AppError, tooManyRequests, unauthenticated } from "../domain/errors";
-import { clearSessionCookie, parseCookies, SESSION_COOKIE, sessionCookie } from "./cookies";
+import { clearSessionCookie, parseCookies, SESSION_COOKIE, sessionCookie, type SameSite } from "./cookies";
 import type { ApiRequest, ApiResponse, Route } from "./types";
 
 export interface DispatcherOptions {
@@ -13,6 +13,7 @@ export interface DispatcherOptions {
   /** Origins allowed to make state-changing requests (same-host requests are always allowed). */
   allowedOrigins: string[];
   secureCookies: boolean;
+  cookieSameSite?: SameSite;
   authAttemptsPerMinute?: number;
   verifySession?: (claims: TokenPayload) => Promise<boolean>;
   logError?: (err: unknown) => void;
@@ -114,9 +115,13 @@ export function createDispatcher(opts: DispatcherOptions) {
         actor: claims ? { userId: claims.sub, entrepreneurId: claims.eid } : null,
       });
 
-      if (result.session === null) headers["Set-Cookie"] = clearSessionCookie(opts.secureCookies);
+      if (result.session === null) headers["Set-Cookie"] = clearSessionCookie(opts.secureCookies, opts.cookieSameSite);
       else if (typeof result.session === "string") {
-        headers["Set-Cookie"] = sessionCookie(result.session, { maxAgeSeconds: opts.tokenTtlSeconds, secure: opts.secureCookies });
+        headers["Set-Cookie"] = sessionCookie(result.session, {
+          maxAgeSeconds: opts.tokenTtlSeconds,
+          secure: opts.secureCookies,
+          sameSite: opts.cookieSameSite,
+        });
       }
       const status = result.status ?? 200;
       return respond(status, status === 204 ? undefined : result.body);

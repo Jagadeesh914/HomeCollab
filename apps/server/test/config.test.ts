@@ -19,8 +19,36 @@ describe("loadConfig", () => {
     assert.throws(() => loadConfig({ NODE_ENV: "production", JWT_SECRET: "short" }), /JWT_SECRET/);
   });
   it("production enables secure cookies by default and honours overrides", () => {
-    assert.equal(loadConfig({ NODE_ENV: "production", JWT_SECRET: SECRET }).secureCookies, true);
+    const prodLocal = loadConfig({ NODE_ENV: "production", JWT_SECRET: SECRET });
+    assert.equal(prodLocal.secureCookies, true);
+    assert.equal(prodLocal.cookieSameSite, "Lax");
     assert.equal(loadConfig({ NODE_ENV: "production", JWT_SECRET: SECRET, COOKIE_SECURE: "false" }).secureCookies, false);
+  });
+  it("defaults cookieSameSite to None for cross-site HTTPS origins in production and validates overrides", () => {
+    const crossSite = loadConfig({
+      NODE_ENV: "production",
+      JWT_SECRET: SECRET,
+      ALLOWED_ORIGINS: "https://homecollab-wheat.vercel.app/",
+    });
+    assert.deepEqual(crossSite.allowedOrigins, ["https://homecollab-wheat.vercel.app"]);
+    assert.equal(crossSite.secureCookies, true);
+    assert.equal(crossSite.cookieSameSite, "None");
+
+    const forcedLax = loadConfig({
+      NODE_ENV: "production",
+      JWT_SECRET: SECRET,
+      ALLOWED_ORIGINS: "https://homecollab-wheat.vercel.app",
+      COOKIE_SAME_SITE: "lax",
+    });
+    assert.equal(forcedLax.cookieSameSite, "Lax");
+
+    assert.throws(
+      () => loadConfig({ NODE_ENV: "development", ALLOWED_ORIGINS: "https://homecollab-wheat.vercel.app", COOKIE_SAME_SITE: "none" }),
+      /COOKIE_SAME_SITE=none/,
+    );
+    const insecureCrossSite = loadConfig({ NODE_ENV: "development", ALLOWED_ORIGINS: "https://homecollab-wheat.vercel.app" });
+    assert.equal(insecureCrossSite.cookieSameSite, "Lax");
+    assert.ok(insecureCrossSite.warnings.some((w) => w.includes("secureCookies is false")));
   });
   it("parses origins and rejects invalid values", () => {
     assert.deepEqual(loadConfig({ ALLOWED_ORIGINS: "https://a.test, https://b.test" }).allowedOrigins, ["https://a.test", "https://b.test"]);

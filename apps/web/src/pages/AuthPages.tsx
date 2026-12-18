@@ -64,7 +64,7 @@ export function Login() {
       <div className="mt-6 rounded-xl border border-saffron-100 bg-saffron-50 p-4 text-sm">
         <p className="font-semibold text-saffron-700">Explore the isolated synthetic demo</p>
         <p className="mt-1 text-ink-soft">
-          When seeded (<code className="rounded bg-white px-1 py-0.5 text-xs">npm run start:memory</code>), demo accounts use synthetic <code className="rounded bg-white px-1 py-0.5 text-xs">.test</code> data isolated from real user accounts, orders, and analytics.
+          When seeded locally (<code className="rounded bg-white px-1 py-0.5 text-xs">npm run start:memory</code> or <code className="rounded bg-white px-1 py-0.5 text-xs">db:seed</code>), demo accounts use synthetic <code className="rounded bg-white px-1 py-0.5 text-xs">.test</code> data isolated from real user accounts. Production databases do not include demo accounts — register a new account first if you are signing in on a live deployment.
         </p>
         <button type="button" className="mt-2 font-semibold text-brand-700 hover:underline" onClick={() => { setEmail("demo.requester@demo.homecollab.test"); setPassword("Demo@12345"); }}>
           Fill in the demo sign-in

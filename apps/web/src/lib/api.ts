@@ -3,7 +3,7 @@ import type {
   OrderDto, ProfileDto, RecommendationRunDto, SplitPlanDto, ApiErrorBody,
 } from "@homecollab/shared";
 
-const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? "";
+const BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? "").trim().replace(/\/+$/, "");
 
 export interface FieldIssue {
   path: string;

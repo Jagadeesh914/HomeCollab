@@ -9,7 +9,7 @@ import type { AppConfig } from "./config";
 export function createApi(
   repo: Repo,
   config: Pick<AppConfig, "jwtSecret" | "tokenTtlSeconds" | "allowedOrigins" | "secureCookies"> &
-    Partial<Pick<AppConfig, "nodeEnv" | "appUrl" | "emailWebhookUrl" | "emailApiKey" | "emailFrom">>,
+    Partial<Pick<AppConfig, "nodeEnv" | "appUrl" | "emailWebhookUrl" | "emailApiKey" | "emailFrom" | "cookieSameSite">>,
   clock: () => Date = () => new Date(),
   opts: { mailer?: EmailSender } = {},
 ) {
@@ -36,6 +36,7 @@ export function createApi(
     clock,
     allowedOrigins: config.allowedOrigins,
     secureCookies: config.secureCookies,
+    cookieSameSite: config.cookieSameSite,
     verifySession: (claims) => services.auth.verifySession(claims.sub, claims.sv),
   });
   return { services, dispatch };

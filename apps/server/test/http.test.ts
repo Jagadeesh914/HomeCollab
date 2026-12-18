@@ -1,21 +1,26 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { createDispatcher } from "../src/http/dispatch";
+import type { SameSite } from "../src/http/cookies";
 import { buildRoutes } from "../src/http/routes";
 import type { ApiRequest, Route } from "../src/http/types";
 import { createHarness, WINDOW, SKILLS, GUNTUR } from "./harness";
 
 const ORIGIN = "http://localhost:5173";
 
-function makeApi(extraRoutes: Route[] = [], opts: { secureCookies?: boolean; authAttemptsPerMinute?: number } = {}) {
+function makeApi(
+  extraRoutes: Route[] = [],
+  opts: { secureCookies?: boolean; cookieSameSite?: SameSite; allowedOrigins?: string[]; authAttemptsPerMinute?: number } = {},
+) {
   const h = createHarness();
   const dispatch = createDispatcher({
     routes: [...buildRoutes(h.services), ...extraRoutes],
     jwtSecret: "test-secret-test-secret-test-secret-123",
     tokenTtlSeconds: 3600,
     clock: h.now,
-    allowedOrigins: [ORIGIN],
+    allowedOrigins: opts.allowedOrigins ?? [ORIGIN],
     secureCookies: opts.secureCookies ?? false,
+    cookieSameSite: opts.cookieSameSite,
     authAttemptsPerMinute: opts.authAttemptsPerMinute,
     verifySession: (claims) => h.services.auth.verifySession(claims.sub, claims.sv),
     logError: () => {},
@@ -328,5 +333,46 @@ describe("HTTP layer", () => {
     assert.ok(reqNotifs.body.notifications.some((n: { type: string }) => n.type === "work_started"));
     assert.equal((await req.call("POST", "/api/notifications/read-all")).status, 200);
     assert.equal((await req.call("GET", "/api/notifications")).body.unreadCount, 0);
+  });
+
+  it("supports cross-origin SameSite=None; Secure cookies across login and protected routes while rejecting bad credentials", async () => {
+    const prodOrigin = "https://homecollab-wheat.vercel.app";
+    const { dispatch } = makeApi([], {
+      secureCookies: true,
+      cookieSameSite: "None",
+      allowedOrigins: [prodOrigin],
+    });
+    const b = new Browser(dispatch, "10.3.3.3");
+    const call = (method: string, path: string, body?: unknown) => b.call(method, path, body, { origin: prodOrigin });
+
+    const reg = await call("POST", "/api/auth/register", {
+      email: "cross@test.example",
+      password: "Password123",
+      businessName: "Cross Origin Kitchen",
+      ownerName: "Owner",
+      city: "Guntur",
+      lat: GUNTUR.lat,
+      lng: GUNTUR.lng,
+      capacityUnits: 30,
+    });
+    assert.equal(reg.status, 201);
+    assert.match(String(reg.headers["Set-Cookie"]), /SameSite=None; Secure/);
+
+    const logout = await call("POST", "/api/auth/logout");
+    assert.equal(logout.status, 204);
+    assert.match(String(logout.headers["Set-Cookie"]), /SameSite=None; Secure; Max-Age=0/);
+    assert.equal((await call("GET", "/api/profile")).status, 401);
+
+    const badLogin = await call("POST", "/api/auth/login", { email: "cross@test.example", password: "WrongPassword" });
+    assert.equal(badLogin.status, 401);
+
+    const login = await call("POST", "/api/auth/login", { email: "cross@test.example", password: "Password123" });
+    assert.equal(login.status, 200);
+    assert.match(String(login.headers["Set-Cookie"]), /HttpOnly; SameSite=None; Secure/);
+
+    for (const path of ["/api/auth/me", "/api/notifications", "/api/orders", "/api/profile", "/api/analytics/summary", "/api/collaborations"]) {
+      const res = await call("GET", path);
+      assert.equal(res.status, 200, `Expected 200 for ${path}`);
+    }
   });
 });

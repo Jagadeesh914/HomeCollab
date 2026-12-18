@@ -1,6 +1,22 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
+import type { SameSite } from "./http/cookies";
+
+const SAME_SITE_MAP: Record<"lax" | "none" | "strict", SameSite> = {
+  lax: "Lax",
+  none: "None",
+  strict: "Strict",
+};
+
+function isExternalHttpsOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    return u.protocol === "https:" && u.hostname !== "localhost" && u.hostname !== "127.0.0.1" && u.hostname !== "[::1]";
+  } catch {
+    return false;
+  }
+}
 
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -10,6 +26,7 @@ const schema = z.object({
   TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(7 * 24 * 3600),
   ALLOWED_ORIGINS: z.string().default("http://localhost:5173"),
   COOKIE_SECURE: z.enum(["true", "false"]).optional(),
+  COOKIE_SAME_SITE: z.enum(["lax", "none", "strict"]).optional(),
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
   WEB_DIST: z.string().optional(),
   APP_URL: z.string().optional(),
@@ -26,6 +43,7 @@ export interface AppConfig {
   tokenTtlSeconds: number;
   allowedOrigins: string[];
   secureCookies: boolean;
+  cookieSameSite: SameSite;
   trustProxy: boolean;
   webDist: string;
   appUrl: string;
@@ -51,7 +69,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
     jwtSecret = randomBytes(32).toString("hex");
     warnings.push("JWT_SECRET is missing or shorter than 32 characters; using a temporary secret (everyone is signed out on each restart).");
   }
-  const allowedOrigins = e.ALLOWED_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean);
+  const allowedOrigins = e.ALLOWED_ORIGINS.split(",").map((s) => s.trim().replace(/\/+$/, "")).filter(Boolean);
+  const secureCookies = e.COOKIE_SECURE ? e.COOKIE_SECURE === "true" : production;
+  const hasExternalHttpsOrigin = allowedOrigins.some(isExternalHttpsOrigin);
+  if (e.COOKIE_SAME_SITE === "none" && !secureCookies) {
+    throw new Error("COOKIE_SAME_SITE=none requires secure cookies (NODE_ENV=production or COOKIE_SECURE=true).");
+  }
+  if (!secureCookies && hasExternalHttpsOrigin) {
+    warnings.push("ALLOWED_ORIGINS includes external HTTPS origins while secureCookies is false; cross-site browsers require NODE_ENV=production or COOKIE_SECURE=true for session cookies.");
+  }
+  const cookieSameSite: SameSite = e.COOKIE_SAME_SITE
+    ? SAME_SITE_MAP[e.COOKIE_SAME_SITE]
+    : secureCookies && hasExternalHttpsOrigin
+      ? "None"
+      : "Lax";
   const appUrl = (e.APP_URL?.trim() || allowedOrigins[0] || `http://localhost:${e.PORT}`).replace(/\/+$/, "");
   const emailWebhookUrl = e.EMAIL_WEBHOOK_URL?.trim() || undefined;
   if (production && !emailWebhookUrl) {
@@ -65,7 +96,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, cwd = process.c
     jwtSecret,
     tokenTtlSeconds: e.TOKEN_TTL_SECONDS,
     allowedOrigins,
-    secureCookies: e.COOKIE_SECURE ? e.COOKIE_SECURE === "true" : production,
+    secureCookies,
+    cookieSameSite,
     trustProxy: e.TRUST_PROXY === "true",
     webDist: path.resolve(cwd, e.WEB_DIST ?? "../web/dist"),
     appUrl,
